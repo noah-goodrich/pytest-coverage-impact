@@ -1,0 +1,17 @@
+[run]
+source = pytest_coverage_impact
+branch = True
+concurrency = thread
+
+[report]
+show_missing = True
+skip_covered = False
+exclude_lines =
+    pragma: no cover
+    def __repr__
+    if self.debug:
+    if __name__ == .__main__.:
+    raise NotImplementedError
+    if TYPE_CHECKING:
+    pass
+    \.\.\.

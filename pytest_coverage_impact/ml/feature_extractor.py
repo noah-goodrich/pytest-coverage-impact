@@ -222,5 +222,10 @@ class FeatureExtractor:  # pylint: disable=too-few-public-methods
                     attr_lower = node.func.attr.lower()
                     if any(keyword in attr_lower for keyword in snowflake_keywords):
                         return 1.0
+                    # e.g. session.sql(...): check the object we call the method on
+                    if isinstance(node.func.value, ast.Name):
+                        value_id = node.func.value.id.lower()
+                        if any(keyword in value_id for keyword in snowflake_keywords):
+                            return 1.0
 
         return 0.0

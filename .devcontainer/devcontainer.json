@@ -1,0 +1,11 @@
+{
+  "name": "pytest-coverage-impact",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "pytest-coverage-impact-app",
+  "workspaceFolder": "/workspace",
+  "features": {},
+  "postCreateCommand": "chmod 700 /home/dev/.ssh && chmod 600 /home/dev/.ssh/* && chmod 644 /home/dev/.ssh/*.pub 2>/dev/null; pip install -e '.[dev]'",
+  "shutdownAction": "stopCompose",
+  "remoteUser": "dev",
+  "updateRemoteUserUID": true
+}

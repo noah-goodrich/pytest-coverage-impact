@@ -1,0 +1,16 @@
+{
+  "clean-arch-any": {
+    "code": "clean-arch-any",
+    "message": "Banned Any: Explicit use of 'Any' detected in parameter 'group'. Clean Fix: Use specific astroid.nodes types or Domain Entities.",
+    "fix": "Use specific types instead of 'Any'.",
+    "occurrences": 6,
+    "locations": [
+      "pytest_coverage_impact/plugin.py:29",
+      "pytest_coverage_impact/ml/gateway.py:29",
+      "pytest_coverage_impact/ml/gateway.py:34",
+      "pytest_coverage_impact/ml/gateway.py:132",
+      "pytest_coverage_impact/ml/gateway.py:145",
+      "pytest_coverage_impact/ml/gateway.py:149"
+    ]
+  }
+}

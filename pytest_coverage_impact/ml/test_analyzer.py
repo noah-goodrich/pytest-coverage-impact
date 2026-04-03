@@ -230,29 +230,31 @@ class TestAnalyzer:
         return float(decorator_count + parameter_count)
 
     @staticmethod
+    def _is_mark_attribute(node: ast.expr) -> bool:
+        """Check if an AST node is a reference to pytest.mark"""
+        return isinstance(node, ast.Attribute) and node.attr == "mark"
+
+    @staticmethod
     def _check_decorator_for_marker(decorator: ast.expr, marker_name: str) -> bool:
-        """Check if a decorator represents a pytest marker
+        """Check if a decorator represents a pytest marker"""
+        # @pytest.mark.unit (no call)
+        if isinstance(decorator, ast.Attribute):
+            return decorator.attr == marker_name and TestAnalyzer._is_mark_attribute(decorator.value)
 
-        Args:
-            decorator: AST node for decorator
-            marker_name: Name of marker to check for
-
-        Returns:
-            True if decorator is the specified marker
-        """
-        if not isinstance(decorator, ast.Call):
+        if not isinstance(decorator, ast.Call) or not isinstance(decorator.func, ast.Attribute):
             return False
 
-        if not isinstance(decorator.func, ast.Attribute) or decorator.func.attr != "mark":
-            return False
+        func = decorator.func
+        # @pytest.mark("unit") or @pytest.mark(unit)
+        if func.attr == "mark":
+            return any(
+                (isinstance(a, ast.Name) and a.id == marker_name)
+                or (isinstance(a, ast.Constant) and a.value == marker_name)
+                for a in decorator.args
+            )
 
-        # Check args for marker name
-        for arg in decorator.args:
-            if isinstance(arg, ast.Name) and arg.id == marker_name:
-                return True
-            if isinstance(arg, ast.Constant) and arg.value == marker_name:
-                return True
-        return False
+        # @pytest.mark.unit()
+        return func.attr == marker_name and TestAnalyzer._is_mark_attribute(func.value)
 
     @staticmethod
     def _has_marker(tree: ast.AST, marker_name: str) -> float:

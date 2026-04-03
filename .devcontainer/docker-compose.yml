@@ -1,0 +1,39 @@
+services:
+  pytest-coverage-impact-app:
+    labels:
+      - dev.role=app
+    build:
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
+    volumes:
+      # --- project files ---
+      - ..:/workspace:cached
+
+      # ---------------------------------------------------------------
+      # STANDARD DOTFILES BLOCK — copy this verbatim to new projects.
+      # Brings your shell, editor, and git config into the container
+      # so the environment feels identical to your host.
+      # ---------------------------------------------------------------
+      - ~/.zshrc:/home/dev/.zshrc:cached
+      - ~/.p10k.zsh:/home/dev/.p10k.zsh:cached
+      - ~/.config/zsh:/home/dev/.config/zsh:cached
+      - ~/.config/nvim:/home/dev/.config/nvim:cached
+      - ~/.ssh:/home/dev/.ssh:cached
+      - ~/.gitconfig:/home/dev/.gitconfig:cached
+      - /run/host-services/ssh-auth.sock:/run/host-services/ssh-auth.sock
+      - ~/.claude:/home/dev/.claude:cached
+      - ~/.claude.json:/home/dev/.claude.json:cached
+      - ~/.config/borg:/home/dev/.config/borg:cached
+      # ---------------------------------------------------------------
+
+    working_dir: /workspace
+    user: dev
+    command: sleep infinity
+    environment:
+      SSH_AUTH_SOCK: /run/host-services/ssh-auth.sock
+    networks:
+      - devnet
+
+networks:
+  devnet:
+    external: true

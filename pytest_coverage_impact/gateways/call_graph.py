@@ -4,7 +4,6 @@ import ast
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Set, Optional, Tuple
 
 from pytest_coverage_impact.gateways.utils import extract_method_name_from_full_name
 
@@ -17,14 +16,14 @@ class FunctionMetadata:
     file_path: str
     line: int
     is_method: bool = False
-    class_name: Optional[str] = None
+    class_name: str | None = None
 
 
 class CallGraph:
     """Represents the call graph of a codebase"""
 
     def __init__(self):
-        self.graph: Dict[str, Dict] = defaultdict(
+        self.graph: dict[str, dict] = defaultdict(
             lambda: {
                 "calls": set(),  # Functions this function calls
                 "called_by": set(),  # Functions that call this function
@@ -34,7 +33,7 @@ class CallGraph:
                 "class_name": None,
             }
         )
-        self._impact_cache: Dict[str, int] = {}
+        self._impact_cache: dict[str, int] = {}
 
     def add_function(self, metadata: FunctionMetadata) -> None:
         """Add a function definition to the graph"""
@@ -48,13 +47,13 @@ class CallGraph:
         self.graph[caller]["calls"].add(callee)
         self.graph[callee]["called_by"].add(caller)
 
-    def _build_class_methods_mapping(self) -> Dict[str, List[str]]:
+    def _build_class_methods_mapping(self) -> dict[str, list[str]]:
         """Build mapping of class methods: {ClassName.method_name: [full_names]}
 
         Returns:
             Dictionary mapping class method keys to lists of full function names
         """
-        class_methods: Dict[str, List[str]] = defaultdict(list)
+        class_methods: dict[str, list[str]] = defaultdict(list)
 
         for full_name, func_data in self.graph.items():
             class_name = func_data.get("class_name")
@@ -67,7 +66,7 @@ class CallGraph:
 
         return class_methods
 
-    def _resolve_method_call(self, call: str, class_methods: Dict[str, List[str]]) -> Tuple[List[str], List[str]]:
+    def _resolve_method_call(self, call: str, class_methods: dict[str, list[str]]) -> tuple[list[str], list[str]]:
         """Resolve a single method call to actual method definitions
 
         Args:
@@ -102,7 +101,7 @@ class CallGraph:
 
         return calls_to_add, calls_to_remove
 
-    def _find_method_matches(self, method_name: str, class_methods: Dict[str, List[str]]) -> List[str]:
+    def _find_method_matches(self, method_name: str, class_methods: dict[str, list[str]]) -> list[str]:
         """Find all method definitions matching a method name
 
         Args:
@@ -123,9 +122,9 @@ class CallGraph:
     def _update_calls_for_caller(
         self,
         caller_name: str,
-        caller_data: Dict,
-        calls_to_add: List[str],
-        calls_to_remove: List[str],
+        caller_data: dict,
+        calls_to_add: list[str],
+        calls_to_remove: list[str],
     ) -> None:
         """Update call graph for a caller with resolved method calls
 
@@ -190,7 +189,7 @@ class CallGraph:
         if progress_monitor and task_id:
             progress_monitor.complete_task(task_id)
 
-    def calculate_all_impacts(self) -> Dict[str, int]:
+    def calculate_all_impacts(self) -> dict[str, int]:
         """Calculate impact scores for all functions using dynamic programming
 
         Impact = direct_callers + sum(impact of all direct_callers)
@@ -201,7 +200,7 @@ class CallGraph:
         Returns:
             Dictionary mapping function names to their impact scores
         """
-        visited: Set[str] = set()
+        visited: set[str] = set()
 
         def compute_impact(func_name: str) -> int:
             """Compute impact for a function using memoization"""
@@ -254,7 +253,7 @@ class CallGraphVisitor(ast.NodeVisitor):
     """AST visitor for extracting function calls"""
 
     def __init__(self):
-        self.calls: Set[str] = set()
+        self.calls: set[str] = set()
 
     def visit(self, node: ast.AST) -> None:
         """Override visit to dispatch custom method names"""
@@ -277,7 +276,7 @@ class CallGraphVisitor(ast.NodeVisitor):
                 if attr_chain:
                     self.calls.add(f"{attr_chain}.{node.func.attr}")
 
-    def _get_attribute_chain(self, node: ast.Attribute) -> Optional[str]:
+    def _get_attribute_chain(self, node: ast.Attribute) -> str | None:
         """Build attribute chain string for nested attributes"""
         if isinstance(node.value, ast.Name):
             return f"{node.value.id}.{node.attr}"
@@ -395,7 +394,7 @@ class FunctionVisitor(ast.NodeVisitor):
         visitor.visit(node)
 
 
-def find_python_files(root: Path, exclude_patterns: Optional[List[str]] = None) -> List[Path]:
+def find_python_files(root: Path, exclude_patterns: list[str] | None = None) -> list[Path]:
     """Find all Python files in the codebase
 
     Args:
@@ -416,10 +415,24 @@ def find_python_files(root: Path, exclude_patterns: Optional[List[str]] = None) 
         # Get path relative to root for pattern matching
         try:
             rel_path = path.relative_to(root_path)
-            path_str = str(rel_path)
+            parts = rel_path.parts
 
-            # Check if any exclude pattern matches (in directory or filename)
-            if not any(pattern in path_str for pattern in exclude_patterns):
+            # Check if any path component matches exclude patterns
+            # Or if it's a hidden directory
+            is_excluded = False
+            for part in parts:
+                if part.startswith("."):
+                    is_excluded = True
+                    break
+                if any(pattern == part or f"{pattern}/" in str(rel_path) for pattern in exclude_patterns):
+                    is_excluded = True
+                    break
+
+            # Additional check: skip files that ARE tests themselves (usually start with test_)
+            if any(part.startswith("test_") for part in parts):
+                is_excluded = True
+
+            if not is_excluded:
                 files.append(path)
         except ValueError:
             # Path is outside root, skip
@@ -430,9 +443,9 @@ def find_python_files(root: Path, exclude_patterns: Optional[List[str]] = None) 
 
 def build_call_graph(
     root: Path,
-    package_prefix: Optional[str] = None,
+    package_prefix: str | None = None,
     progress_monitor=None,
-    exclude_patterns: Optional[List[str]] = None,
+    exclude_patterns: list[str] | None = None,
 ) -> CallGraph:
     """Build call graph from codebase AST
 
@@ -453,7 +466,7 @@ def build_call_graph(
 
     for file_path in files:
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
+            with open(file_path, encoding="utf-8") as f:
                 content = f.read()
 
             tree = ast.parse(content, filename=str(file_path))
@@ -475,7 +488,7 @@ def build_call_graph(
                 progress_monitor.update_description(file_task_id, f"[green]Parsing files: {file_name}")
                 progress_monitor.update(file_task_id, advance=1)
 
-        except (SyntaxError, UnicodeDecodeError, IOError):
+        except (OSError, SyntaxError, UnicodeDecodeError):
             # Skip files that can't be parsed
             if progress_monitor and file_task_id:
                 progress_monitor.update(file_task_id, advance=1)

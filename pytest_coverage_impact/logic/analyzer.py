@@ -3,9 +3,9 @@
 import ast
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
-from pytest_coverage_impact.gateways.call_graph import build_call_graph
+from pytest_coverage_impact.interface.telemetry import TelemetryPort
+
 from pytest_coverage_impact.core.config import (
     get_default_bundled_model_path,
     get_model_path_from_env,
@@ -15,22 +15,20 @@ from pytest_coverage_impact.core.impact_calculator import (
     ImpactCalculator,
     load_coverage_data,
 )
-from pytest_coverage_impact.ml.complexity_estimator import ComplexityEstimator
 from pytest_coverage_impact.core.prioritizer import Prioritizer
+from pytest_coverage_impact.gateways.call_graph import build_call_graph
 from pytest_coverage_impact.gateways.progress import ProgressMonitor
 from pytest_coverage_impact.gateways.utils import (
     parse_ast_tree,
     resolve_model_path_with_auto_detect,
 )
-
-
-from pytest_coverage_impact.interface.telemetry import ProjectTelemetry
+from pytest_coverage_impact.ml.complexity_estimator import ComplexityEstimator
 
 
 class CoverageImpactAnalyzer:
     """Orchestrates coverage impact analysis - testable business logic"""
 
-    def __init__(self, project_root: Path, telemetry: ProjectTelemetry, source_dir: Optional[Path] = None):
+    def __init__(self, project_root: Path, telemetry: TelemetryPort, source_dir: Path | None = None):
         """Initialize analyzer
 
         Args:
@@ -41,7 +39,7 @@ class CoverageImpactAnalyzer:
         self.project_root = Path(project_root).resolve()
         self.telemetry = telemetry
         self.source_dir = source_dir if source_dir else self._find_source_directory()
-        self._ast_cache: Dict[Path, ast.AST] = {}  # Cache AST trees by file path
+        self._ast_cache: dict[Path, ast.AST] = {}  # Cache AST trees by file path
 
     def _find_source_directory(self) -> Path:
         """Find the source code directory
@@ -62,18 +60,18 @@ class CoverageImpactAnalyzer:
             if dir_path.exists() and dir_path.is_dir():
                 # Check if it has Python files
                 python_files = list(dir_path.rglob("*.py"))
-                if python_files and not any("test" in str(f) for f in python_files[:10]):
+                if python_files and not any("test" in f.name for f in python_files[:10]):
                     return dir_path
 
         return self.project_root
 
     def analyze(
         self,
-        coverage_file: Optional[Path] = None,
-        model_path: Optional[Path] = None,
-        progress_monitor: Optional[ProgressMonitor] = None,
-        ignored_modules: Optional[List[str]] = None,
-    ) -> Dict:
+        coverage_file: Path | None = None,
+        model_path: Path | None = None,
+        progress_monitor: ProgressMonitor | None = None,
+        ignored_modules: list[str] | None = None,
+    ) -> dict:
         """Perform full coverage impact analysis"""
         self.telemetry.step("Initializing Analysis: Calculating hull integrity via coverage impact...")
         timings = {}
@@ -141,13 +139,13 @@ class CoverageImpactAnalyzer:
         """Helper to run impact calculation (Friend)"""
         return calculator.calculate_impact_scores(progress_monitor=progress_monitor)
 
-    def _estimate_complexities(  # noqa: C901 - Orchestrates ML complexity estimation with progress tracking
+    def _estimate_complexities(
         self,
-        impact_scores: List[Dict],
-        model_path: Optional[Path] = None,
+        impact_scores: list[dict],
+        model_path: Path | None = None,
         limit: int = 100,
-        progress_monitor: Optional[ProgressMonitor] = None,
-    ) -> Tuple[Dict[str, float], Dict[str, float]]:
+        progress_monitor: ProgressMonitor | None = None,
+    ) -> tuple[dict[str, float], dict[str, float]]:
         """Estimate complexity scores using ML model
 
         Args:
@@ -240,7 +238,7 @@ class CoverageImpactAnalyzer:
             confidence = max(0.0, min(1.0, 1.0 - interval_width))
             confidence_scores[function_name] = confidence
 
-    def _get_default_model_path(self) -> Optional[Path]:
+    def _get_default_model_path(self) -> Path | None:
         """Get default model path using config system (without pytest config object)
 
         Returns:
@@ -259,7 +257,7 @@ class CoverageImpactAnalyzer:
         # Priority 3: Plugin directory (default bundled model)
         return get_default_bundled_model_path()
 
-    def _get_ast_tree(self, func_file: Path) -> Optional[ast.AST]:
+    def _get_ast_tree(self, func_file: Path) -> ast.AST | None:
         """Get AST tree for a file, using cache if available
 
         Args:
@@ -284,7 +282,7 @@ class CoverageImpactAnalyzer:
         func_file: Path,
         line_num: int,
         _func_signature: str,
-    ) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    ) -> tuple[float | None, float | None, float | None]:
         """Estimate complexity for a single function
 
         Args:
@@ -316,7 +314,7 @@ class CoverageImpactAnalyzer:
         score, lower, upper = estimator.estimate_complexity(func_node, tree, str(func_file))
         return score, lower, upper
 
-    def get_model_path(self, cli_model_path: Optional[str] = None) -> Optional[Path]:
+    def get_model_path(self, cli_model_path: str | None = None) -> Path | None:
         """Get ML model path using priority order
 
         Args:

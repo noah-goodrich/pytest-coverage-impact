@@ -15,6 +15,9 @@ from pytest_coverage_impact.di.container import SensoriaContainer
 
 def pytest_load_initial_conftests(args):
     """Hook to modify command line arguments before they're processed"""
+    # Do not add coverage report when coverage-impact is disabled via --no-coverage-impact
+    if "--no-coverage-impact" in args:
+        return
     # Automatically add --cov-report=json if --coverage-impact is used
     if "--coverage-impact" in args:
         # Check if --cov-report=json is already specified
@@ -35,6 +38,13 @@ def _configure_group(group) -> None:
         action="store_true",
         default=False,
         help="Enable coverage impact analysis with ML complexity estimation",
+    )
+
+    group.addoption(
+        "--no-coverage-impact",
+        action="store_true",
+        default=False,
+        help="Disable coverage impact (e.g. when enabled via addopts)",
     )
 
     group.addoption(
@@ -190,6 +200,8 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     """Stellar Handshake: Sensoria Calibration"""
     if not session.config.getoption("--coverage-impact"):  # pylint: disable=clean-arch-demeter
         return
+    if session.config.getoption("--no-coverage-impact"):  # pylint: disable=clean-arch-demeter
+        return
 
     container = SensoriaContainer()
     telemetry = container.get("TelemetryPort")
@@ -206,6 +218,8 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         pass
 
     if not config.getoption("--coverage-impact"):
+        return
+    if config.getoption("--no-coverage-impact"):
         return
 
     try:

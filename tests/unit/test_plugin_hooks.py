@@ -1,0 +1,174 @@
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from pytest_coverage_impact.plugin import (
+    _configure_group,
+    _generate_terminal_report,
+    _run_analysis,
+    pytest_addoption,
+    pytest_configure,
+    pytest_load_initial_conftests,
+    pytest_sessionfinish,
+    pytest_sessionstart,
+)
+
+
+def test_pytest_load_initial_conftests_no_impact():
+    args = ["--other"]
+    pytest_load_initial_conftests(args)
+    assert "--cov-report=json" not in args
+
+
+def test_pytest_load_initial_conftests_with_impact():
+    args = ["--coverage-impact"]
+    pytest_load_initial_conftests(args)
+    assert "--cov-report=json" in args
+
+
+def test_pytest_load_initial_conftests_no_coverage_impact():
+    """--no-coverage-impact disables the plugin; do not add --cov-report=json."""
+    args = ["--coverage-impact", "--no-coverage-impact"]
+    pytest_load_initial_conftests(args)
+    assert "--cov-report=json" not in args
+
+
+def test_pytest_load_initial_conftests_already_has_json():
+    args = ["--coverage-impact", "--cov-report=json"]
+    pytest_load_initial_conftests(args)
+    assert args.count("--cov-report=json") == 1
+
+
+def test_configure_group():
+    group = MagicMock()
+    _configure_group(group)
+    assert group.addoption.called
+
+
+def test_pytest_addoption():
+    parser = MagicMock()
+    pytest_addoption(parser)
+    assert parser.getgroup.called
+    assert parser.addini.called
+
+
+@patch("pytest_coverage_impact.ml.gateway.MLGateway")
+@patch("pytest_coverage_impact.di.container.SensoriaContainer")
+def test_pytest_configure_standard(mock_container_class, mock_gateway_class):
+    config = MagicMock()
+    config.getoption.return_value = None
+    pytest_configure(config)
+    assert config.addinivalue_line.called
+
+
+@patch("pytest_coverage_impact.plugin._collect_training_data")
+@patch("pytest_coverage_impact.ml.gateway.MLGateway")
+@patch("pytest_coverage_impact.di.container.SensoriaContainer")
+def test_pytest_configure_collect(mock_container_class, mock_gateway_class, mock_collect):
+    config = MagicMock()
+    config.getoption.side_effect = (
+        lambda opt: "/tmp/data.json" if opt == "--coverage-impact-collect-training-data" else None
+    )
+
+    with pytest.raises(SystemExit) as excinfo:
+        pytest_configure(config)
+
+    assert excinfo.value.code == 0
+    mock_collect.assert_called()
+
+
+@patch("pytest_coverage_impact.plugin.SensoriaContainer")
+def test_pytest_sessionstart_with_impact(mock_container_class):
+    session = MagicMock()
+    session.config.getoption.side_effect = (
+        lambda opt, default=False: True
+        if opt == "--coverage-impact"
+        else (False if opt == "--no-coverage-impact" else default)
+    )
+    session.config.telemetry = None
+    if hasattr(session.config, "telemetry"):
+        del session.config.telemetry
+
+    mock_container = mock_container_class.return_value
+    mock_telemetry = MagicMock()
+    mock_container.get.return_value = mock_telemetry
+
+    pytest_sessionstart(session)
+    assert session.config.telemetry == mock_telemetry
+    mock_telemetry.handshake.assert_called()
+
+
+@patch("pytest_coverage_impact.plugin._run_analysis")
+@patch("pytest_coverage_impact.plugin.CoverageImpactAnalyzer")
+def test_pytest_sessionfinish_standard(mock_analyzer_class, mock_run_analysis):
+    config = MagicMock()
+    config.getoption.side_effect = (
+        lambda opt, default=False: True
+        if opt == "--coverage-impact"
+        else (False if opt == "--no-coverage-impact" else default)
+    )
+    config.rootdir = "/tmp"
+    config.telemetry = MagicMock()
+    session = MagicMock()
+    session.config = config
+
+    with patch("pathlib.Path.exists", return_value=True):
+        pytest_sessionfinish(session, 0)
+        assert mock_run_analysis.called
+
+
+@patch("pytest_coverage_impact.plugin._run_analysis")
+def test_pytest_sessionfinish_skipped_when_no_coverage_impact(mock_run_analysis):
+    """When --no-coverage-impact is set, session finish does not run analysis."""
+    config = MagicMock()
+    config.getoption.side_effect = (
+        lambda opt, default=False: True
+        if opt == "--coverage-impact"
+        else (True if opt == "--no-coverage-impact" else default)
+    )
+    config.rootdir = "/tmp"
+    config.telemetry = MagicMock()
+    session = MagicMock()
+    session.config = config
+
+    pytest_sessionfinish(session, 0)
+    mock_run_analysis.assert_not_called()
+
+
+@patch("pytest_coverage_impact.plugin.ProgressMonitor")
+@patch("pytest_coverage_impact.plugin.TerminalReporter")
+@patch("pytest_coverage_impact.plugin.JSONReporter")
+def test_run_analysis(mock_json_reporter, mock_term_reporter, mock_progress):
+    analyzer = MagicMock()
+    analyzer.analyze.return_value = {
+        "call_graph": MagicMock(),
+        "impact_scores": {},
+        "prioritized": [],
+        "timings": {},
+        "totals": {},
+        "files": {},
+    }
+    config = MagicMock()
+    config.getoption.return_value = None
+    config.telemetry = MagicMock()
+
+    coverage_file = Path("coverage.json")
+    _run_analysis(analyzer, coverage_file, "model.pkl", config)
+
+    assert analyzer.analyze.called
+    assert mock_term_reporter.called
+
+
+def test_generate_terminal_report():
+    config = MagicMock()
+    config.getoption.return_value = 10
+    config.telemetry = MagicMock()
+    results = {"timings": {}, "totals": {}, "files": {}}
+    prioritized = []
+
+    with patch("pytest_coverage_impact.plugin.TerminalReporter") as mock_reporter_class:
+        _generate_terminal_report(config, results, prioritized)
+        mock_reporter = mock_reporter_class.return_value
+        assert mock_reporter.print_timings.called
+        assert mock_reporter.generate_report.called
