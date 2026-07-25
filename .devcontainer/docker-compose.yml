@@ -24,7 +24,6 @@ services:
       - ~/.ssh/known_hosts:/home/dev/.ssh/known_hosts:ro
       - ~/.gitconfig:/home/dev/.gitconfig:cached
       - /run/host-services/ssh-auth.sock:/run/host-services/ssh-auth.sock
-      - ~/.claude:/home/dev/.claude:cached
       - ~/.claude.json:/home/dev/.claude.json:cached
       - ~/.config/borg:/home/dev/.config/borg:cached
       # ---------------------------------------------------------------
