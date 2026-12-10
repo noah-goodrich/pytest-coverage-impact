@@ -8,31 +8,31 @@ services:
     volumes:
       # --- project files ---
       - ..:/workspace:cached
+      - ..:${HOME}/dev/pytest-coverage-impact:cached
+      - ${XDG_STATE_HOME:-${HOME}/.local/state}/borg/worktrees/pytest-coverage-impact:${XDG_STATE_HOME:-${HOME}/.local/state}/borg/worktrees/pytest-coverage-impact
+      - ${HOME}/.config/dotfiles/git/hooks:/home/dev/.config/dotfiles/git/hooks:ro
 
       # ---------------------------------------------------------------
       # STANDARD DOTFILES BLOCK — copy this verbatim to new projects.
       # Brings your shell, editor, and git config into the container
       # so the environment feels identical to your host.
       # ---------------------------------------------------------------
-      - ~/.zshrc:/home/dev/.zshrc:cached
-      - ~/.p10k.zsh:/home/dev/.p10k.zsh:cached
-      - ~/.config/zsh:/home/dev/.config/zsh:cached
-      - ~/.config/nvim:/home/dev/.config/nvim:cached
+      - ~/.zshrc:/home/dev/.zshrc:ro
+      - ~/.p10k.zsh:/home/dev/.p10k.zsh:ro
+      - ~/.config/zsh:/home/dev/.config/zsh:ro
+      - ~/.config/nvim:/home/dev/.config/nvim:ro
       # Selective ~/.ssh mounts — see dotfiles/devcontainer/docker-compose.base.yml
       # for why we don't bind-mount ~/.ssh as a directory.
       - ~/.ssh/config:/home/dev/.ssh/config:ro
       - ~/.ssh/known_hosts:/home/dev/.ssh/known_hosts:ro
-      - ~/.gitconfig:/home/dev/.gitconfig:cached
-      - /run/host-services/ssh-auth.sock:/run/host-services/ssh-auth.sock
-      - ~/.claude.json:/home/dev/.claude.json:cached
+      - ~/.gitconfig:/home/dev/.gitconfig:ro
+      - ${BORG_STAGE_DIR:-${HOME}/.local/state/borg/stage/_unset}:/run/borg-stage:ro
       - ~/.config/borg:/home/dev/.config/borg:cached
       # ---------------------------------------------------------------
 
     working_dir: /workspace
     user: dev
     command: sleep infinity
-    environment:
-      SSH_AUTH_SOCK: /run/host-services/ssh-auth.sock
     networks:
       - devnet
 
