@@ -160,7 +160,8 @@ class TerminalReporter:
             else:
                 complexity_str = f"{complexity:.2f}"
 
-            coverage_pct = f"{item['coverage_percentage'] * 100:.1f}%" if item.get("coverage_percentage") else "N/A"
+            raw_pct = item.get("coverage_percentage")
+            coverage_pct = f"{raw_pct * 100:.1f}%" if raw_pct is not None else "N/A"
 
             # Truncate file path
             file_path = item["file"]
