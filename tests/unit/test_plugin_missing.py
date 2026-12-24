@@ -121,13 +121,15 @@ def test_pytest_load_initial_conftests():
     next(plugin.pytest_load_initial_conftests(args, early))
     assert any(a.startswith("--cov-report=json") for a in args)
 
-    args2 = ["--coverage-impact", "--cov-report=json"]
-    next(plugin.pytest_load_initial_conftests(args2, None))
-    assert args2.count("--cov-report=json") == 1
+    args2 = ["--coverage-impact", "--cov-report=json:out.json"]
+    early2 = SimpleNamespace(known_args_namespace=SimpleNamespace(cov_report={"json": "out.json"}))
+    next(plugin.pytest_load_initial_conftests(args2, early2))
+    assert args2 == ["--coverage-impact", "--cov-report=json:out.json"]
 
 
 def test_pytest_load_initial_conftests_no_coverage_impact_disables():
     """When --no-coverage-impact is passed, do not add --cov-report=json even if --coverage-impact is in addopts."""
     args = ["--coverage-impact", "--no-coverage-impact"]
-    next(plugin.pytest_load_initial_conftests(args, None))
-    assert "--cov-report=json" not in args
+    early = SimpleNamespace(known_args_namespace=SimpleNamespace(cov_report={}))
+    next(plugin.pytest_load_initial_conftests(args, early))
+    assert args == ["--coverage-impact", "--no-coverage-impact"]

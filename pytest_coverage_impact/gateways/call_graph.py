@@ -19,6 +19,18 @@ class FunctionMetadata:
     class_name: str | None = None
 
 
+def _module_level_imports(tree: ast.AST):
+    """Yield the ``from`` imports that run at module level (also inside ``if`` and ``try``)"""
+    pending = list(getattr(tree, "body", []))
+    while pending:
+        node = pending.pop(0)
+        if isinstance(node, ast.ImportFrom):
+            yield node
+        elif isinstance(node, (ast.If, ast.Try, ast.With)):
+            pending[:0] = [*node.body, *getattr(node, "orelse", []), *getattr(node, "finalbody", [])]
+            pending[:0] = [h_node for handler in getattr(node, "handlers", []) for h_node in handler.body]
+
+
 class CallGraph:
     """Represents the call graph of a codebase"""
 
@@ -44,20 +56,33 @@ class CallGraph:
         self._module_file_cache: dict[tuple[str, int, str], list[str]] = {}
 
     def add_imports(self, file_path: str, tree: ast.AST) -> None:
-        """Record the ``from ... import`` names of a file so bare calls can follow them"""
+        """Record the ``from ... import`` names of a file so bare calls can follow them
+
+        Module-level imports win. Imports made inside functions only fill names the module
+        level does not bind, so one function's local import cannot rebind the others.
+        """
         self.project_files.add(file_path.replace("\\", "/"))
         named: dict[str, tuple[str, int, str]] = {}
         stars: list[tuple[str, int]] = []
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.ImportFrom):
-                continue
-            for alias in node.names:
-                if alias.name == "*":
-                    stars.append((node.module or "", node.level))
-                else:
-                    named[alias.asname or alias.name] = (node.module or "", node.level, alias.name)
+        module_level = list(_module_level_imports(tree))
+        local = [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n not in module_level]
+        for node in module_level:
+            self._record_import(node, named, stars, overwrite=True)
+        for node in local:
+            self._record_import(node, named, stars, overwrite=False)
         self.from_imports[file_path] = named
         self.star_imports[file_path] = stars
+
+    @staticmethod
+    def _record_import(node: ast.ImportFrom, named: dict, stars: list, overwrite: bool) -> None:
+        """Add the names bound by one ``from`` import to a file's tables"""
+        for alias in node.names:
+            if alias.name == "*":
+                stars.append((node.module or "", node.level))
+            elif overwrite:
+                named[alias.asname or alias.name] = (node.module or "", node.level, alias.name)
+            else:
+                named.setdefault(alias.asname or alias.name, (node.module or "", node.level, alias.name))
 
     def add_function(self, metadata: FunctionMetadata) -> None:
         """Add a function definition to the graph"""
@@ -112,16 +137,17 @@ class CallGraph:
     def _find_module_files(self, module: str, level: int, importing_dir: str) -> list[str]:
         """Match a dotted module path against the files of the graph"""
         parts = [part for part in module.split(".") if part]
+        files = self.project_files | {data["file"] for data in self.graph.values() if data.get("file")}
         if level:
             base = importing_dir.split("/") if importing_dir else []
             wanted = [[*base[: max(len(base) - (level - 1), 0)], *parts]]
         else:
-            wanted = [parts]
+            # when the analysed directory is the package itself, its name is not in the file paths
+            # and only imports that name it can refer to its files
+            wanted = [] if "__init__.py" in files else [parts]
             if parts and parts[0] == self.root_name:
-                # the analysed directory is the package itself, so its name is not in the file paths
                 wanted.append(parts[1:])
 
-        files = self.project_files | {data["file"] for data in self.graph.values() if data.get("file")}
         paths = []
         for path in wanted:
             joined = "/".join(path)
@@ -503,8 +529,10 @@ class FunctionVisitor(ast.NodeVisitor):
         visitor = CallGraphVisitor()
         self._run_visitor(visitor, node)
 
-        # Add call relationships
-        for called_func in visitor.calls:
+        # Add call relationships; a parameter shadows any function of the same name
+        parameters = {arg.arg for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)}
+        parameters.update(arg.arg for arg in (node.args.vararg, node.args.kwarg) if arg)
+        for called_func in visitor.calls - parameters:
             self.call_graph.add_call(caller=full_name, callee=called_func)
 
         self.generic_visit(node)

@@ -44,16 +44,14 @@ def _ensure_json_cov_report(args, early_config=None):
     invocation_dir = Path(getattr(getattr(early_config, "invocation_params", None), "dir", Path.cwd()))
     default_path = str(Path(getattr(early_config, "rootpath", None) or invocation_dir) / "coverage.json")
 
-    json_in_args = any("--cov-report=json" in a or "--cov-report" in a and "json" in a for a in args)
-    has_json = "json" in cov_report or json_in_args
-    if not has_json:
+    if "json" not in cov_report:
         # pytest-cov reads the namespace now and again re-parses args later; both must agree
         args.append(f"--cov-report=json:{default_path}")
         if not cov_report:
             # an empty dict would suppress pytest-cov default terminal report
             cov_report["term"] = None
         cov_report["json"] = default_path
-    elif "json" in cov_report and cov_report["json"] is None:
+    elif cov_report["json"] is None:
         # a bare json report would land in the current directory (or the .coveragerc path)
         cov_report["json"] = default_path
         _pin_bare_json_args(args, default_path)

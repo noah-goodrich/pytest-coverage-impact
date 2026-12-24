@@ -102,9 +102,8 @@ def test_json_cov_report_keeps_the_default_terminal_report():
     [
         (["--no-coverage-impact", "--coverage-impact"], SimpleNamespace(cov_report={})),
         (["--cov=pkg"], SimpleNamespace(cov_report={})),
-        (["--coverage-impact", "--cov-report=json:out.json"], SimpleNamespace(cov_report={})),
     ],
-    ids=["opted-out", "plugin-not-requested", "already-json"],
+    ids=["opted-out", "plugin-not-requested"],
 )
 def test_json_cov_report_untouched_when_not_needed(args, namespace):
     before = list(args)
@@ -132,6 +131,15 @@ def test_a_bare_json_report_is_pinned_to_rootdir_and_remembered():
     assert args == ["--coverage-impact", "--cov-report=json:/root/coverage.json"]
     assert namespace.cov_report == {"json": "/root/coverage.json"}
     assert stash[plugin._JSON_REPORT_PATH] == Path("/root/coverage.json")
+
+
+def test_an_html_report_path_containing_json_does_not_count_as_a_json_report():
+    namespace = SimpleNamespace(cov_report={"html": "json_html"})
+    args = ["--coverage-impact", "--cov-report=html:json_html"]
+    early = SimpleNamespace(known_args_namespace=namespace, rootpath=Path("/root"), stash={})
+    _ensure_json_cov_report(args, early)
+    assert namespace.cov_report == {"html": "json_html", "json": "/root/coverage.json"}
+    assert args[-1] == "--cov-report=json:/root/coverage.json"
 
 
 def test_the_two_token_bare_json_form_is_pinned_too():

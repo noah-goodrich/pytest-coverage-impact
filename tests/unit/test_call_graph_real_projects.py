@@ -341,6 +341,47 @@ def test_a_source_layout_prefix_does_not_break_import_resolution(tmp_path):
     assert graph.graph["src/app/user.py::go"]["calls"] == {"src/app/core.py::work"}
 
 
+def test_a_parameter_named_like_a_project_function_is_not_a_call_to_it(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "util.py": "def run():\n    return 1\n",
+            "user.py": "from util import run\n\n\ndef go(run):\n    return run()\n",
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    assert graph.graph["util.py::run"]["called_by"] == set()
+
+
+def test_a_function_local_import_does_not_override_the_module_level_binding(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "a.py": "def work():\n    return 1\n",
+            "b.py": "def work():\n    return 2\n",
+            "user.py": (
+                "from a import work\n\n\ndef first():\n    return work()\n\n\n"
+                "def second():\n    from b import work\n    return work()\n"
+            ),
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    assert graph.graph["user.py::first"]["calls"] == {"a.py::work"}
+
+
+def test_a_package_root_does_not_treat_library_imports_as_its_own_modules(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "proj/__init__.py": "",
+            "proj/logging.py": "def getLogger():\n    return 1\n",
+            "proj/user.py": "from logging import getLogger\n\n\ndef go():\n    return getLogger()\n",
+        },
+    )
+    graph = build_call_graph(tmp_path / "proj")
+    assert graph.graph["logging.py::getLogger"]["called_by"] == set()
+
+
 def test_imports_that_name_the_analysed_package_itself_resolve(tmp_path):
     write_tree(
         tmp_path,
