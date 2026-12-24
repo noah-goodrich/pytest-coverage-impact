@@ -66,6 +66,28 @@ class CallGraph:
 
         return class_methods
 
+    def _build_module_functions_mapping(self) -> dict[str, list[str]]:
+        """Map bare function names to the full names of module-level definitions."""
+        module_functions: dict[str, list[str]] = defaultdict(list)
+        for full_name, func_data in self.graph.items():
+            if func_data.get("file") and not func_data.get("class_name"):
+                module_functions[full_name.rsplit("::", 1)[-1]].append(full_name)
+        return module_functions
+
+    @staticmethod
+    def _resolve_function_call(
+        call: str, caller_name: str, caller_data: dict, module_functions: dict[str, list[str]]
+    ) -> tuple[list[str], list[str]]:
+        """Resolve a bare call such as ``helper()`` to module-level definitions.
+
+        Definitions in the caller's own file win; otherwise every definition with that
+        name is linked (the call may come through an import). Recursion is not linked.
+        """
+        matches = [name for name in module_functions.get(call, []) if name != caller_name]
+        same_file = [name for name in matches if name.split("::", 1)[0] == caller_data["file"]]
+        resolved = same_file or matches
+        return (resolved, [call]) if resolved else ([], [])
+
     def _resolve_method_call(self, call: str, class_methods: dict[str, list[str]]) -> tuple[list[str], list[str]]:
         """Resolve a single method call to actual method definitions
 
@@ -156,6 +178,7 @@ class CallGraph:
             progress_monitor: Optional progress monitor for showing progress
         """
         class_methods = self._build_class_methods_mapping()
+        module_functions = self._build_module_functions_mapping()
 
         # Create progress task if monitor provided
         task_id = None
@@ -169,7 +192,12 @@ class CallGraph:
             calls_to_add = []
 
             for call in caller_data["calls"]:
-                new_calls_to_add, new_calls_to_remove = self._resolve_method_call(call, class_methods)
+                if "." not in call:
+                    new_calls_to_add, new_calls_to_remove = self._resolve_function_call(
+                        call, caller_name, caller_data, module_functions
+                    )
+                else:
+                    new_calls_to_add, new_calls_to_remove = self._resolve_method_call(call, class_methods)
                 calls_to_add.extend(new_calls_to_add)
                 calls_to_remove.extend(new_calls_to_remove)
 
@@ -354,6 +382,11 @@ class FunctionVisitor(ast.NodeVisitor):
             self.call_graph.add_call(caller=full_name, callee=called_func)
 
         self.generic_visit(node)
+
+    # JUSTIFICATION: Required by ast.NodeVisitor interface which uses camelCase for visit_ methods
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):  # pylint: disable=invalid-name
+        """Treat ``async def`` exactly like ``def``"""
+        self.visit_FunctionDef(node)
 
     def _check_if_interface(self, node):
         """Check if class inherits from Protocol or ABC"""

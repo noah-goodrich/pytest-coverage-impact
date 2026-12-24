@@ -68,7 +68,7 @@ def find_function_node_by_line(file_path: Path, line_num: int) -> Optional[ast.F
 
     # Find function node
     for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if node.lineno == line_num:
                 return node
 

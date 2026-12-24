@@ -303,7 +303,7 @@ class CoverageImpactAnalyzer:
         # Find function node in cached tree
         func_node = None
         for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if node.lineno == line_num:
                     func_node = node
                     break
