@@ -27,7 +27,7 @@ def test_pytest_configure_hooks(tmp_path):
         lambda x: str(tmp_path / "collect") if x == "--coverage-impact-collect-training-data" else None
     )
     with patch("pytest_coverage_impact.plugin._collect_training_data") as mock_collect:
-        with pytest.raises(SystemExit):
+        with pytest.raises(pytest.exit.Exception):
             plugin.pytest_configure(config)
         assert mock_collect.called
 
@@ -40,7 +40,7 @@ def test_pytest_configure_train_hooks(tmp_path):
     )
 
     with patch("pytest_coverage_impact.plugin._train_model") as mock_train:
-        with pytest.raises(SystemExit):
+        with pytest.raises(pytest.exit.Exception):
             plugin.pytest_configure(config)
         assert mock_train.called
 
@@ -50,7 +50,7 @@ def test_pytest_configure_combined_hooks():
     config.getoption.side_effect = lambda x: True if x == "--coverage-impact-train" else None
 
     with patch("pytest_coverage_impact.plugin._train_combined") as mock_train_comb:
-        with pytest.raises(SystemExit):
+        with pytest.raises(pytest.exit.Exception):
             plugin.pytest_configure(config)
         assert mock_train_comb.called
 
@@ -120,16 +120,16 @@ def test_pytest_sessionfinish_run_analysis_exception(tmp_path):
 
 def test_pytest_load_initial_conftests():
     args = ["--coverage-impact"]
-    plugin.pytest_load_initial_conftests(args)
+    next(plugin.pytest_load_initial_conftests(args))
     assert "--cov-report=json" in args
 
     args2 = ["--coverage-impact", "--cov-report=json"]
-    plugin.pytest_load_initial_conftests(args2)
+    next(plugin.pytest_load_initial_conftests(args2))
     assert args2.count("--cov-report=json") == 1
 
 
 def test_pytest_load_initial_conftests_no_coverage_impact_disables():
     """When --no-coverage-impact is passed, do not add --cov-report=json even if --coverage-impact is in addopts."""
     args = ["--coverage-impact", "--no-coverage-impact"]
-    plugin.pytest_load_initial_conftests(args)
+    next(plugin.pytest_load_initial_conftests(args))
     assert "--cov-report=json" not in args

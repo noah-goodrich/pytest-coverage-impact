@@ -31,9 +31,9 @@ def test_pytest_configure_training(tmp_path):
     with patch("pytest_coverage_impact.di.container.SensoriaContainer"):
         with patch("pytest_coverage_impact.ml.gateway.MLGateway"):
             with patch("pytest_coverage_impact.plugin._collect_training_data") as mock_collect:
-                with pytest.raises(SystemExit) as e:
+                with pytest.raises(pytest.exit.Exception) as e:
                     pytest_configure(config)
-                assert e.value.code == 0
+                assert e.value.returncode == 0
                 assert mock_collect.called
 
 
@@ -50,9 +50,9 @@ def test_pytest_configure_train_combined() -> bool:
     with patch("pytest_coverage_impact.di.container.SensoriaContainer"):
         with patch("pytest_coverage_impact.ml.gateway.MLGateway"):
             with patch("pytest_coverage_impact.plugin._train_combined") as mock_train:
-                with pytest.raises(SystemExit) as e:
+                with pytest.raises(pytest.exit.Exception) as e:
                     pytest_configure(config)
-                assert e.value.code == 0
+                assert e.value.returncode == 0
                 assert mock_train.called
 
 

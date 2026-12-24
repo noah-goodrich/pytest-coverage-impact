@@ -1,6 +1,5 @@
 """Pytest plugin for coverage impact analysis."""
 
-import sys
 from pathlib import Path
 
 import pytest
@@ -13,8 +12,19 @@ from pytest_coverage_impact.gateways.reporters import TerminalReporter, JSONRepo
 from pytest_coverage_impact.di.container import SensoriaContainer
 
 
-def pytest_load_initial_conftests(args):
-    """Hook to modify command line arguments before they're processed"""
+@pytest.hookimpl(hookwrapper=True)
+def pytest_load_initial_conftests(args, early_config=None):
+    """Make sure pytest-cov writes coverage.json when --coverage-impact is used.
+
+    This is a wrapper so it runs before pytest-cov's own (tryfirst) hook, which reads
+    the already parsed options and ignores anything appended to ``args`` afterwards.
+    """
+    _ensure_json_cov_report(args, early_config)
+    yield
+
+
+def _ensure_json_cov_report(args, early_config=None):
+    """Request ``--cov-report=json`` unless the run opts out or already asks for it."""
     # Do not add coverage report when coverage-impact is disabled via --no-coverage-impact
     if "--no-coverage-impact" in args:
         return
@@ -26,6 +36,10 @@ def pytest_load_initial_conftests(args):
         if not has_cov_report_json:
             # Add --cov-report=json to ensure coverage.json is generated
             args.append("--cov-report=json")
+            # pytest-cov reads the parsed namespace, not args, so update that too
+            cov_report = getattr(getattr(early_config, "known_args_namespace", None), "cov_report", None)
+            if isinstance(cov_report, dict):
+                cov_report.setdefault("json", None)
 
 
 def _configure_group(group) -> None:
@@ -180,20 +194,20 @@ def pytest_configure(config: pytest.Config) -> None:
     if collect_path:
         _collect_training_data(gateway, collect_path)
         # Exit early - we're just collecting data, not running tests
-        sys.exit(0)
+        pytest.exit("coverage-impact: done", returncode=0)
 
     # Handle model training (runs before tests)
     train_data_path = config.getoption("--coverage-impact-train-model")
     if train_data_path:
         _train_model(gateway, train_data_path)
         # Exit early - we're just training, not running tests
-        sys.exit(0)
+        pytest.exit("coverage-impact: done", returncode=0)
 
     # Handle combined train command (collect + train)
     if config.getoption("--coverage-impact-train"):
         _train_combined(gateway)
         # Exit early - we're just training, not running tests
-        sys.exit(0)
+        pytest.exit("coverage-impact: done", returncode=0)
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:

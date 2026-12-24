@@ -1,6 +1,5 @@
 """Gateway for ML operations"""
 
-import sys
 import json
 import traceback
 import re
@@ -88,7 +87,7 @@ class MLGateway:
 
         if not training_data_path.exists():
             self.console.print(f"[red]✗ Training data file not found: {training_data_path}[/red]")
-            sys.exit(1)
+            pytest.exit("coverage-impact: training failed", returncode=1)
 
         examples = self._load_training_data(training_data_path)
         self.console.print(f"[green]✓[/green] Loaded {len(examples)} training examples")
@@ -144,7 +143,7 @@ class MLGateway:
         # JUSTIFICATION: Gateway must catch all exceptions to prevent crash
         except Exception as e:  # pylint: disable=broad-exception-caught
             self.console.print(f"[red]✗ Error loading training data: {e}[/red]")
-            sys.exit(1)
+            pytest.exit("coverage-impact: training failed", returncode=1)
 
     @staticmethod
     def _train_instance(model, examples):
@@ -189,4 +188,4 @@ class MLGateway:
         except Exception as e:  # pylint: disable=broad-exception-caught
             self.console.print(f"\n[red]✗ Error training model: {e}[/red]")
             self.console.print(f"[dim]{traceback.format_exc()}[/dim]")
-            sys.exit(1)
+            pytest.exit("coverage-impact: training failed", returncode=1)

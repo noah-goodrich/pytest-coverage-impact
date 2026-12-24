@@ -17,26 +17,26 @@ from pytest_coverage_impact.plugin import (
 
 def test_pytest_load_initial_conftests_no_impact():
     args = ["--other"]
-    pytest_load_initial_conftests(args)
+    next(pytest_load_initial_conftests(args))
     assert "--cov-report=json" not in args
 
 
 def test_pytest_load_initial_conftests_with_impact():
     args = ["--coverage-impact"]
-    pytest_load_initial_conftests(args)
+    next(pytest_load_initial_conftests(args))
     assert "--cov-report=json" in args
 
 
 def test_pytest_load_initial_conftests_no_coverage_impact():
     """--no-coverage-impact disables the plugin; do not add --cov-report=json."""
     args = ["--coverage-impact", "--no-coverage-impact"]
-    pytest_load_initial_conftests(args)
+    next(pytest_load_initial_conftests(args))
     assert "--cov-report=json" not in args
 
 
 def test_pytest_load_initial_conftests_already_has_json():
     args = ["--coverage-impact", "--cov-report=json"]
-    pytest_load_initial_conftests(args)
+    next(pytest_load_initial_conftests(args))
     assert args.count("--cov-report=json") == 1
 
 
@@ -71,10 +71,10 @@ def test_pytest_configure_collect(mock_container_class, mock_gateway_class, mock
         lambda opt: "/tmp/data.json" if opt == "--coverage-impact-collect-training-data" else None
     )
 
-    with pytest.raises(SystemExit) as excinfo:
+    with pytest.raises(pytest.exit.Exception) as excinfo:
         pytest_configure(config)
 
-    assert excinfo.value.code == 0
+    assert excinfo.value.returncode == 0
     mock_collect.assert_called()
 
 
