@@ -115,6 +115,12 @@ def test_methods_get_class_names_and_dunders_and_stubs_are_skipped(tmp_path):
     assert graph.graph["k.py::Real.work"]["class_name"] == "Real"
 
 
+def test_only_true_dunders_are_skipped(tmp_path):
+    source = "def __main__():\n    return 1\n\n\ndef __private():\n    return 1\n\n\ndef trailing__():\n    return 1\n"
+    write_tree(tmp_path, {"d.py": source})
+    assert defined(build_call_graph(tmp_path)) == {"d.py::__private", "d.py::trailing__"}
+
+
 def test_method_calls_through_attribute_chains_resolve_to_definitions(tmp_path):
     write_tree(
         tmp_path,

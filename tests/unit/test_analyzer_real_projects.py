@@ -115,6 +115,7 @@ def test_full_analysis_scores_every_function_including_async(project):
         "estimate_complexity",
         "prioritize_functions",
     }
+    assert all(isinstance(seconds, float) and seconds >= 0 for seconds in results["timings"].values())
     assert results["totals"]["percent_covered"] == 50.0
     assert [i["function"].split("::")[-1] for i in results["prioritized"]] == ["helper"]
     assert telemetry.errors == []
