@@ -47,15 +47,15 @@ class MLGateway:
         self.console.print("[bold blue]Collecting Training Data[/bold blue]")
         self.console.print("=" * 60)
 
-        # Determine the actual output path (handle directories and versioning)
-        final_path = self._determine_output_path(output_path)
-        ensure_parent_directory_exists(final_path)
-
-        self.console.print(f"Project root: {self.project_root}")
-        self.console.print(f"Output path: {final_path}")
-        self.console.print("")
-
         try:
+            # Determine the actual output path (handle directories and versioning)
+            final_path = self._determine_output_path(output_path)
+            ensure_parent_directory_exists(final_path)
+
+            self.console.print(f"Project root: {self.project_root}")
+            self.console.print(f"Output path: {final_path}")
+            self.console.print("")
+
             collector = TrainingDataCollector(self.project_root, None)
             training_data = self._collect(collector)
 
@@ -71,7 +71,7 @@ class MLGateway:
         except Exception as e:  # pylint: disable=broad-exception-caught
             self.console.print(f"\n[red]✗ Error collecting training data: {e}[/red]")
             self.console.print(f"[dim]{traceback.format_exc()}[/dim]")
-            raise
+            raise pytest.exit.Exception("coverage-impact: collection failed", returncode=1) from e
 
     def handle_train_model(self, training_data_path: Path) -> None:
         """Handle model training

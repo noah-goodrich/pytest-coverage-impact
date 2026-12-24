@@ -67,8 +67,24 @@ def test_handle_collect_training_data_error(mock_collector_class, gateway):
     mock_collector = mock_collector_class.return_value
     mock_collector.collect_training_data.side_effect = Exception("Test Error")
 
-    with pytest.raises(Exception, match="Test Error"):
+    with pytest.raises(pytest.exit.Exception) as excinfo:
         gateway.handle_collect_training_data(Path("/tmp"))
+    assert excinfo.value.returncode == 1
+    assert str(excinfo.value.__cause__) == "Test Error"
+
+
+def test_handle_collect_training_data_path_failure_exits_cleanly(gateway):
+    with patch.object(gateway, "_determine_output_path", side_effect=PermissionError("denied")):
+        with pytest.raises(pytest.exit.Exception) as excinfo:
+            gateway.handle_collect_training_data(Path("/tmp"))
+    assert excinfo.value.returncode == 1
+
+
+def test_handle_collect_training_data_unwritable_folder_exits_cleanly(gateway):
+    with patch("pytest_coverage_impact.ml.gateway.ensure_parent_directory_exists", side_effect=OSError("read-only")):
+        with pytest.raises(pytest.exit.Exception) as excinfo:
+            gateway.handle_collect_training_data(Path("/tmp"))
+    assert excinfo.value.returncode == 1
 
 
 def test_handle_train_model_not_found(gateway):

@@ -1,4 +1,6 @@
+import typing
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -8,6 +10,7 @@ from pytest_coverage_impact.plugin import (
     _generate_terminal_report,
     _run_analysis,
     pytest_addoption,
+    pytest_cmdline_main,
     pytest_configure,
     pytest_load_initial_conftests,
     pytest_sessionfinish,
@@ -23,8 +26,9 @@ def test_pytest_load_initial_conftests_no_impact():
 
 def test_pytest_load_initial_conftests_with_impact():
     args = ["--coverage-impact"]
-    next(pytest_load_initial_conftests(args, None))
-    assert "--cov-report=json" in args
+    early = SimpleNamespace(known_args_namespace=SimpleNamespace(cov_report={}))
+    next(pytest_load_initial_conftests(args, early))
+    assert any(a.startswith("--cov-report=json") for a in args)
 
 
 def test_pytest_load_initial_conftests_no_coverage_impact():
@@ -53,29 +57,36 @@ def test_pytest_addoption():
     assert parser.addini.called
 
 
-@patch("pytest_coverage_impact.ml.gateway.MLGateway")
-@patch("pytest_coverage_impact.di.container.SensoriaContainer")
-def test_pytest_configure_standard(mock_container_class, mock_gateway_class):
+def test_pytest_configure_standard():
     config = MagicMock()
-    config.getoption.return_value = None
     pytest_configure(config)
     assert config.addinivalue_line.called
 
 
 @patch("pytest_coverage_impact.plugin._collect_training_data")
-@patch("pytest_coverage_impact.ml.gateway.MLGateway")
-@patch("pytest_coverage_impact.di.container.SensoriaContainer")
-def test_pytest_configure_collect(mock_container_class, mock_gateway_class, mock_collect):
+@patch("pytest_coverage_impact.plugin.MLGateway")
+def test_cmdline_main_collect_returns_zero_without_raising(mock_gateway_class, mock_collect):
     config = MagicMock()
     config.getoption.side_effect = (
         lambda opt: "/tmp/data.json" if opt == "--coverage-impact-collect-training-data" else None
     )
-
-    with pytest.raises(pytest.exit.Exception) as excinfo:
-        pytest_configure(config)
-
-    assert excinfo.value.returncode == 0
+    assert pytest_cmdline_main(config) == 0
     mock_collect.assert_called()
+
+
+@patch("pytest_coverage_impact.plugin.MLGateway")
+def test_cmdline_main_does_nothing_for_a_normal_run(mock_gateway_class):
+    config = MagicMock()
+    config.getoption.return_value = None
+    assert pytest_cmdline_main(config) is None
+
+
+@patch("pytest_coverage_impact.plugin._train_model", side_effect=pytest.exit.Exception("failed", returncode=1))
+@patch("pytest_coverage_impact.plugin.MLGateway")
+def test_cmdline_main_returns_the_exit_code_of_a_failed_run(mock_gateway_class, mock_train):
+    config = MagicMock()
+    config.getoption.side_effect = lambda opt: "x.json" if opt == "--coverage-impact-train-model" else None
+    assert pytest_cmdline_main(config) == 1
 
 
 @patch("pytest_coverage_impact.plugin.SensoriaContainer")
@@ -172,3 +183,10 @@ def test_generate_terminal_report():
         mock_reporter = mock_reporter_class.return_value
         assert mock_reporter.print_timings.called
         assert mock_reporter.generate_report.called
+
+
+def test_load_initial_conftests_hook_is_type_hinted():
+    hints = typing.get_type_hints(pytest_load_initial_conftests)
+    assert hints["args"] == list[str]
+    assert hints["early_config"] is pytest.Config
+    assert hints["return"] == typing.Generator[None, None, None]

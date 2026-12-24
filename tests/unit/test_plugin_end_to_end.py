@@ -145,3 +145,65 @@ def test_a_failing_test_still_fails_the_run(project):
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.assert_outcomes(passed=2, failed=1)
     assert (project.path / "out.json").exists()
+
+
+def test_without_pytest_cov_the_friendly_message_replaces_a_usage_error(project):
+    """No pytest-cov means no --cov-report option; the plugin must not invent one."""
+    result = project.runpytest_subprocess("-p", "no:cacheprovider", "-p", "no:cov", "--coverage-impact")
+    assert result.ret == 0
+    result.stdout.fnmatch_lines(["*coverage.json not found*"])
+    assert "unrecognized arguments" not in result.stderr.str()
+
+
+def test_coverage_json_is_found_when_running_from_a_subfolder(project, monkeypatch):
+    """The json report goes to rootdir, wherever pytest was started from."""
+    sub = project.mkdir("sub")
+    monkeypatch.chdir(sub)
+    result = project.runpytest_subprocess(
+        "-p",
+        "no:cacheprovider",
+        f"--rootdir={project.path}",
+        "--coverage-impact",
+        "--cov=pkg",
+        "--coverage-impact-json=out.json",
+        str(project.path / "test_mod.py"),
+    )
+    assert result.ret == 0
+    result.stdout.no_fnmatch_line("*coverage.json not found*")
+    assert (project.path / "coverage.json").exists()
+    assert not (sub / "coverage.json").exists()
+
+
+def test_user_supplied_json_report_path_is_read(project):
+    """--cov-report=json:PATH is honoured instead of reporting a missing file."""
+    project.mkdir("build")
+    result = run(project, "--cov-report=json:build/cov.json", "--coverage-impact-json=out.json")
+    assert result.ret == 0
+    result.stdout.no_fnmatch_line("*coverage.json not found*")
+    assert (project.path / "build" / "cov.json").exists()
+    assert set(functions(project.path / "out.json")) == {"add", "branchy", "untested", "other_fn"}
+
+
+def test_collect_training_data_failure_exits_one_not_internal_error(project):
+    """An unwritable output location is a clean failure, not INTERNALERROR."""
+    (project.path / "blocker").write_text("a file, not a directory")
+    result = project.runpytest_subprocess(
+        "-p", "no:cacheprovider", f"--coverage-impact-collect-training-data={project.path / 'blocker' / 'out'}"
+    )
+    assert result.ret == 1
+    assert "INTERNALERROR" not in result.stdout.str() + result.stderr.str()
+
+
+@pytest.mark.parametrize("mode", ["collect", "train"])
+def test_successful_utility_runs_end_without_an_interruption_banner(project, mode):
+    """A clean collect or train exits 0 without the 'Exit: ...' banner on stderr."""
+    if mode == "collect":
+        out = project.mkdir("datasets")
+        result = project.runpytest_subprocess("-p", "no:cacheprovider", f"--coverage-impact-collect-training-data={out}")
+    else:
+        result = project.runpytest_subprocess("-p", "no:cacheprovider", "--coverage-impact-train")
+    combined = result.stdout.str() + result.stderr.str()
+    assert "Exit:" not in combined
+    assert "!!!!" not in combined
+    if mode == "collect":
+        assert result.ret == 0

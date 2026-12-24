@@ -14,7 +14,7 @@ def gateway() -> MLGateway:
 
 def test_gateway_handle_collect_error(gateway):
     with patch("pytest_coverage_impact.ml.gateway.TrainingDataCollector", side_effect=Exception("Fail")):
-        with pytest.raises(Exception):
+        with pytest.raises(pytest.exit.Exception):
             gateway.handle_collect_training_data(Path("out"))
 
 

@@ -1,6 +1,7 @@
 """Pytest plugin for coverage impact analysis."""
 
 from pathlib import Path
+from typing import Generator
 
 import pytest
 
@@ -12,8 +13,11 @@ from pytest_coverage_impact.gateways.reporters import TerminalReporter, JSONRepo
 from pytest_coverage_impact.di.container import SensoriaContainer
 
 
+_JSON_REPORT_PATH = pytest.StashKey[Path]()
+
+
 @pytest.hookimpl(hookwrapper=True)
-def pytest_load_initial_conftests(args, early_config):
+def pytest_load_initial_conftests(args: list[str], early_config: pytest.Config) -> Generator[None, None, None]:
     """Make sure pytest-cov writes coverage.json when --coverage-impact is used.
 
     This is a wrapper so it runs before pytest-cov's own (tryfirst) hook, which reads
@@ -24,25 +28,48 @@ def pytest_load_initial_conftests(args, early_config):
 
 
 def _ensure_json_cov_report(args, early_config=None):
-    """Request ``--cov-report=json`` unless the run opts out or already asks for it."""
-    # Do not add coverage report when coverage-impact is disabled via --no-coverage-impact
-    if "--no-coverage-impact" in args:
-        return
-    # Automatically add --cov-report=json if --coverage-impact is used
-    if "--coverage-impact" in args:
-        # Check if --cov-report=json is already specified
-        has_cov_report_json = any("--cov-report=json" in arg or "--cov-report" in arg and "json" in arg for arg in args)
+    """Request a json coverage report in a known place unless the run opts out.
 
-        if not has_cov_report_json:
-            # Add --cov-report=json to ensure coverage.json is generated
-            args.append("--cov-report=json")
-            # pytest-cov reads the parsed namespace, not args, so update that too
-            cov_report = getattr(getattr(early_config, "known_args_namespace", None), "cov_report", None)
-            if isinstance(cov_report, dict):
-                if not cov_report:
-                    # an empty dict would suppress pytest-cov default terminal report
-                    cov_report["term"] = None
-                cov_report.setdefault("json", None)
+    Without pytest-cov there is no ``cov_report`` option, so nothing is added and the
+    plugin later explains that coverage.json is missing.
+    """
+    # Do not add coverage report when coverage-impact is disabled via --no-coverage-impact
+    if "--no-coverage-impact" in args or "--coverage-impact" not in args:
+        return
+    # pytest-cov reads the parsed namespace, not args, so that is what must change
+    cov_report = getattr(getattr(early_config, "known_args_namespace", None), "cov_report", None)
+    if not isinstance(cov_report, dict):
+        return
+
+    invocation_dir = Path(getattr(getattr(early_config, "invocation_params", None), "dir", Path.cwd()))
+    default_path = str(Path(getattr(early_config, "rootpath", None) or invocation_dir) / "coverage.json")
+
+    json_in_args = any("--cov-report=json" in a or "--cov-report" in a and "json" in a for a in args)
+    has_json = "json" in cov_report or json_in_args
+    if not has_json:
+        # pytest-cov reads the namespace now and again re-parses args later; both must agree
+        args.append(f"--cov-report=json:{default_path}")
+        if not cov_report:
+            # an empty dict would suppress pytest-cov default terminal report
+            cov_report["term"] = None
+        cov_report["json"] = default_path
+    elif "json" in cov_report and cov_report["json"] is None:
+        # a bare json report would land in the current directory (or the .coveragerc path)
+        cov_report["json"] = default_path
+        args[:] = [f"--cov-report=json:{default_path}" if a == "--cov-report=json" else a for a in args]
+
+    if "json" in cov_report:
+        stash = getattr(early_config, "stash", None)
+        if stash is not None:
+            stash[_JSON_REPORT_PATH] = invocation_dir / cov_report["json"]
+
+
+def _coverage_json_path(config) -> Path:
+    """Where the json coverage report is: the requested path, else rootdir/coverage.json."""
+    stash = getattr(config, "stash", None)
+    if stash is not None and _JSON_REPORT_PATH in stash:
+        return stash[_JSON_REPORT_PATH]
+    return Path(config.rootdir) / "coverage.json"
 
 
 def _configure_group(group) -> None:
@@ -190,27 +217,31 @@ def pytest_configure(config: pytest.Config) -> None:
         "coverage_impact: marks tests as part of coverage impact analysis",
     )
 
+
+def pytest_cmdline_main(config: pytest.Config):
+    """Run the training and data-collection commands instead of a test session.
+
+    Returning an exit code here ends pytest cleanly. Doing the work in pytest_configure
+    and calling pytest.exit would print an "Exit: ..." interruption banner on success.
+    """
     gateway = MLGateway(config)
-
-    # Handle training data collection (runs before tests)
     collect_path = config.getoption("--coverage-impact-collect-training-data")  # pylint: disable=clean-arch-demeter
-    if collect_path:
-        _collect_training_data(gateway, collect_path)
-        # Exit early - we're just collecting data, not running tests
-        pytest.exit("coverage-impact: done", returncode=0)
-
-    # Handle model training (runs before tests)
     train_data_path = config.getoption("--coverage-impact-train-model")
-    if train_data_path:
-        _train_model(gateway, train_data_path)
-        # Exit early - we're just training, not running tests
-        pytest.exit("coverage-impact: done", returncode=0)
+    train_all = config.getoption("--coverage-impact-train")
+    if not (collect_path or train_data_path or train_all):
+        return None
 
-    # Handle combined train command (collect + train)
-    if config.getoption("--coverage-impact-train"):
-        _train_combined(gateway)
-        # Exit early - we're just training, not running tests
-        pytest.exit("coverage-impact: done", returncode=0)
+    try:
+        if collect_path:
+            _collect_training_data(gateway, collect_path)
+        elif train_data_path:
+            _train_model(gateway, train_data_path)
+        else:
+            _train_combined(gateway)
+    except pytest.exit.Exception as exc:
+        # the gateway has already told the user what went wrong
+        return exc.returncode if exc.returncode is not None else 1
+    return 0
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -246,7 +277,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         project_root = Path(config.rootdir)
 
         # Check if we have coverage data
-        coverage_file = project_root / "coverage.json"
+        coverage_file = _coverage_json_path(config)
         if not coverage_file.exists():
             telemetry.error("coverage.json not found. Run pytest with --cov first.")
             return

@@ -1,6 +1,7 @@
 """Plugin hooks and helpers driven with real files and a recording telemetry object."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -80,17 +81,20 @@ def project(tmp_path):
 
 
 def test_json_cov_report_is_requested_in_the_parsed_namespace():
-    early = SimpleNamespace(known_args_namespace=SimpleNamespace(cov_report={"term": None}))
+    early = SimpleNamespace(
+        known_args_namespace=SimpleNamespace(cov_report={"term": None}), rootpath=Path("/root"), stash={}
+    )
     args = ["--coverage-impact", "--cov=pkg"]
     _ensure_json_cov_report(args, early)
-    assert early.known_args_namespace.cov_report == {"term": None, "json": None}
-    assert args[-1] == "--cov-report=json"
+    assert early.known_args_namespace.cov_report == {"term": None, "json": "/root/coverage.json"}
+    assert args[-1] == "--cov-report=json:/root/coverage.json"
 
 
 def test_json_cov_report_keeps_the_default_terminal_report():
     namespace = SimpleNamespace(cov_report={})
-    _ensure_json_cov_report(["--coverage-impact"], SimpleNamespace(known_args_namespace=namespace))
-    assert namespace.cov_report == {"term": None, "json": None}
+    early = SimpleNamespace(known_args_namespace=namespace, rootpath=Path("/root"), stash={})
+    _ensure_json_cov_report(["--coverage-impact"], early)
+    assert namespace.cov_report == {"term": None, "json": "/root/coverage.json"}
 
 
 @pytest.mark.parametrize(
@@ -110,10 +114,35 @@ def test_json_cov_report_untouched_when_not_needed(args, namespace):
 
 
 @pytest.mark.parametrize("early", [None, SimpleNamespace(), SimpleNamespace(known_args_namespace=SimpleNamespace())])
-def test_json_cov_report_tolerates_missing_pytest_cov(early):
+def test_json_cov_report_is_not_requested_without_pytest_cov(early):
+    """No cov_report option means pytest-cov is absent; an unknown flag would be a usage error."""
     args = ["--coverage-impact"]
     _ensure_json_cov_report(args, early)
-    assert args == ["--coverage-impact", "--cov-report=json"]
+    assert args == ["--coverage-impact"]
+
+
+def test_a_bare_json_report_is_pinned_to_rootdir_and_remembered():
+    namespace = SimpleNamespace(cov_report={"json": None})
+    stash = {}
+    early = SimpleNamespace(
+        known_args_namespace=namespace, rootpath=Path("/root"), invocation_params=SimpleNamespace(dir=Path("/root/sub")), stash=stash
+    )
+    args = ["--coverage-impact", "--cov-report=json"]
+    _ensure_json_cov_report(args, early)
+    assert args == ["--coverage-impact", "--cov-report=json:/root/coverage.json"]
+    assert namespace.cov_report == {"json": "/root/coverage.json"}
+    assert stash[plugin._JSON_REPORT_PATH] == Path("/root/coverage.json")
+
+
+def test_a_user_supplied_json_path_is_kept_and_remembered():
+    namespace = SimpleNamespace(cov_report={"json": "build/cov.json"})
+    stash = {}
+    early = SimpleNamespace(
+        known_args_namespace=namespace, rootpath=Path("/root"), invocation_params=SimpleNamespace(dir=Path("/work")), stash=stash
+    )
+    _ensure_json_cov_report(["--coverage-impact", "--cov-report=json:build/cov.json"], early)
+    assert namespace.cov_report == {"json": "build/cov.json"}
+    assert stash[plugin._JSON_REPORT_PATH] == Path("/work/build/cov.json")
 
 
 def test_json_cov_report_leaves_a_non_dict_report_alone():
@@ -124,9 +153,10 @@ def test_json_cov_report_leaves_a_non_dict_report_alone():
 
 def test_load_initial_conftests_is_a_wrapper_that_updates_args_before_yielding():
     args = ["--coverage-impact"]
-    wrapper = pytest_load_initial_conftests(args, None)
+    early = SimpleNamespace(known_args_namespace=SimpleNamespace(cov_report={}))
+    wrapper = pytest_load_initial_conftests(args, early)
     next(wrapper)
-    assert "--cov-report=json" in args
+    assert args[-1].startswith("--cov-report=json:")
     with pytest.raises(StopIteration):
         next(wrapper)
 

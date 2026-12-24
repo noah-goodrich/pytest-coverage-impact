@@ -1,6 +1,5 @@
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 from pytest_coverage_impact.plugin import (
     _check_html_report,
@@ -10,7 +9,7 @@ from pytest_coverage_impact.plugin import (
     _train_combined,
     _train_model,
     pytest_addoption,
-    pytest_configure,
+    pytest_cmdline_main,
     pytest_sessionfinish,
     pytest_sessionstart,
 )
@@ -22,22 +21,18 @@ def test_pytest_addoption():
     assert parser.getgroup.called
 
 
-def test_pytest_configure_training(tmp_path):
+def test_cmdline_main_training(tmp_path):
     config = MagicMock()
     config.getoption.side_effect = (
         lambda opt: "/tmp/collect" if opt == "--coverage-impact-collect-training-data" else None
     )
 
-    with patch("pytest_coverage_impact.di.container.SensoriaContainer"):
-        with patch("pytest_coverage_impact.ml.gateway.MLGateway"):
-            with patch("pytest_coverage_impact.plugin._collect_training_data") as mock_collect:
-                with pytest.raises(pytest.exit.Exception) as e:
-                    pytest_configure(config)
-                assert e.value.returncode == 0
-                assert mock_collect.called
+    with patch("pytest_coverage_impact.plugin._collect_training_data") as mock_collect:
+        assert pytest_cmdline_main(config) == 0
+        assert mock_collect.called
 
 
-def test_pytest_configure_train_combined() -> bool:
+def test_cmdline_main_train_combined() -> bool:
     config = MagicMock()
 
     def getopt(opt) -> bool:
@@ -47,13 +42,9 @@ def test_pytest_configure_train_combined() -> bool:
 
     config.getoption.side_effect = getopt
 
-    with patch("pytest_coverage_impact.di.container.SensoriaContainer"):
-        with patch("pytest_coverage_impact.ml.gateway.MLGateway"):
-            with patch("pytest_coverage_impact.plugin._train_combined") as mock_train:
-                with pytest.raises(pytest.exit.Exception) as e:
-                    pytest_configure(config)
-                assert e.value.returncode == 0
-                assert mock_train.called
+    with patch("pytest_coverage_impact.plugin._train_combined") as mock_train:
+        assert pytest_cmdline_main(config) == 0
+        assert mock_train.called
 
 
 @patch("pytest_coverage_impact.plugin.SensoriaContainer")
