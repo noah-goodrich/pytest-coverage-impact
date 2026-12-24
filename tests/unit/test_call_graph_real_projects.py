@@ -43,6 +43,19 @@ def test_plain_function_calls_link_to_their_definitions(tmp_path):
     assert graph.calculate_all_impacts()["core.py::helper"] == 2
 
 
+def test_bare_call_does_not_link_to_a_method_with_the_same_name(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "box.py": "class Box:\n    def size(self):\n        return 1\n",
+            "user.py": "from sizes import size\n\n\ndef user():\n    return size()\n",
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    assert "box.py::Box.size" in defined(graph)
+    assert graph.graph["box.py::Box.size"]["called_by"] == set()
+
+
 def test_same_file_definition_wins_over_other_files(tmp_path):
     write_tree(
         tmp_path,

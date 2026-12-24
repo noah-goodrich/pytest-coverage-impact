@@ -136,3 +136,12 @@ def test_train_model_with_missing_file_reports_error(project):
     )
     assert result.ret == 1
     assert "Training data file not found" in " ".join(result.stdout.str().split())
+
+
+def test_a_failing_test_still_fails_the_run(project):
+    """The report must never turn a red test run green."""
+    project.makepyfile(test_red="def test_red():\n    assert False\n")
+    result = run(project, "--coverage-impact-json=out.json")
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.assert_outcomes(passed=2, failed=1)
+    assert (project.path / "out.json").exists()
