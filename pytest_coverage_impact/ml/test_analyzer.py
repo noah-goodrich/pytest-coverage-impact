@@ -4,6 +4,8 @@ import ast
 from pathlib import Path
 from typing import Dict, List
 
+_FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
+
 
 class TestAnalyzer:
     """Analyze test files to extract complexity features"""
@@ -134,7 +136,7 @@ class TestAnalyzer:
         """Count total lines in test functions"""
         total_lines = 0
         for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef):
+            if isinstance(node, _FUNCTION_NODES):
                 if node.name.startswith("test_"):
                     if node.end_lineno and node.lineno:
                         total_lines += node.end_lineno - node.lineno + 1
@@ -167,7 +169,7 @@ class TestAnalyzer:
         """Count test functions (functions starting with test_)"""
         count = 0
         for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef):
+            if isinstance(node, _FUNCTION_NODES):
                 if node.name.startswith("test_"):
                     count += 1
         return float(count)
@@ -196,12 +198,16 @@ class TestAnalyzer:
         # pylint: disable=too-many-nested-blocks
         count = 0
         for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef):
+            if isinstance(node, _FUNCTION_NODES):
                 for decorator in node.decorator_list:
                     if isinstance(decorator, ast.Call):
                         if isinstance(decorator.func, ast.Attribute):
                             if decorator.func.attr == "fixture":
                                 count += 1
+                    elif isinstance(decorator, ast.Attribute):
+                        # Bare @pytest.fixture
+                        if decorator.attr == "fixture":
+                            count += 1
                     elif isinstance(decorator, ast.Name):
                         if decorator.id == "fixture":
                             count += 1
@@ -212,7 +218,7 @@ class TestAnalyzer:
         """Count fixture parameters in test functions"""
         count = 0
         for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef):
+            if isinstance(node, _FUNCTION_NODES):
                 for arg in node.args.args:
                     # Fixtures are typically parameters in test functions
                     if arg.arg not in ("self", "cls"):
@@ -260,7 +266,7 @@ class TestAnalyzer:
     def _has_marker(tree: ast.AST, marker_name: str) -> float:
         """Check if test file has a specific pytest marker"""
         for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef):
+            if isinstance(node, _FUNCTION_NODES):
                 for decorator in node.decorator_list:
                     # JUSTIFICATION: Internal static method calls
                     # pylint: disable=clean-arch-visibility
