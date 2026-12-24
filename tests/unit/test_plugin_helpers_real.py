@@ -87,6 +87,12 @@ def test_json_cov_report_is_requested_in_the_parsed_namespace():
     assert args[-1] == "--cov-report=json"
 
 
+def test_json_cov_report_keeps_the_default_terminal_report():
+    namespace = SimpleNamespace(cov_report={})
+    _ensure_json_cov_report(["--coverage-impact"], SimpleNamespace(known_args_namespace=namespace))
+    assert namespace.cov_report == {"term": None, "json": None}
+
+
 @pytest.mark.parametrize(
     ("args", "namespace"),
     [
@@ -96,12 +102,6 @@ def test_json_cov_report_is_requested_in_the_parsed_namespace():
     ],
     ids=["opted-out", "plugin-not-requested", "already-json"],
 )
-def test_json_cov_report_keeps_the_default_terminal_report():
-    namespace = SimpleNamespace(cov_report={})
-    _ensure_json_cov_report(["--coverage-impact"], SimpleNamespace(known_args_namespace=namespace))
-    assert namespace.cov_report == {"term": None, "json": None}
-
-
 def test_json_cov_report_untouched_when_not_needed(args, namespace):
     before = list(args)
     _ensure_json_cov_report(args, SimpleNamespace(known_args_namespace=namespace))
