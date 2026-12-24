@@ -38,15 +38,18 @@ def _ensure_json_cov_report(args, early_config=None):
         return
     # pytest-cov reads the parsed namespace, not args, so that is what must change
     cov_report = getattr(getattr(early_config, "known_args_namespace", None), "cov_report", None)
-    if not isinstance(cov_report, dict):
-        return
+    if isinstance(cov_report, dict):
+        _request_json_report(args, cov_report, early_config)
 
+
+def _request_json_report(args: list[str], cov_report: dict, early_config) -> None:
+    """Make ``cov_report`` (pytest-cov's parsed option) ask for json at a known path"""
     invocation_dir = Path(getattr(getattr(early_config, "invocation_params", None), "dir", Path.cwd()))
     default_path = str(Path(getattr(early_config, "rootpath", None) or invocation_dir) / "coverage.json")
 
     if "json" not in cov_report:
-        # pytest-cov reads the namespace now and again re-parses args later; both must agree
-        # options after a bare ``--`` would be read as paths
+        # pytest-cov reads the namespace now and pytest re-parses args later; both must agree.
+        # Options after a bare ``--`` would be read as paths, so insert before it.
         args.insert(args.index("--") if "--" in args else len(args), f"--cov-report=json:{default_path}")
         if not cov_report:
             # an empty dict would suppress pytest-cov default terminal report
@@ -57,10 +60,9 @@ def _ensure_json_cov_report(args, early_config=None):
         cov_report["json"] = default_path
         _pin_bare_json_args(args, default_path)
 
-    if "json" in cov_report:
-        stash = getattr(early_config, "stash", None)
-        if stash is not None:
-            stash[_JSON_REPORT_PATH] = invocation_dir / cov_report["json"]
+    stash = getattr(early_config, "stash", None)
+    if stash is not None:
+        stash[_JSON_REPORT_PATH] = invocation_dir / cov_report["json"]
 
 
 def _pin_bare_json_args(args: list[str], path: str) -> None:
