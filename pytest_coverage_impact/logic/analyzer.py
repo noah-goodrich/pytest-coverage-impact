@@ -169,7 +169,7 @@ class CoverageImpactAnalyzer:
             model_path = None
 
         try:
-            estimator = ComplexityEstimator(model_path)
+            estimator = self._load_estimator(model_path)
             task_id = self._create_progress_task(progress_monitor, limit, impact_scores)
 
             # Estimate complexity for top functions (limit for performance)
@@ -188,6 +188,15 @@ class CoverageImpactAnalyzer:
             pass
 
         return complexity_scores, confidence_scores
+
+    @staticmethod
+    def _load_estimator(model_path: Path | None) -> ComplexityEstimator:
+        """Load the ML estimator, falling back to the heuristic when the model is unusable."""
+        try:
+            return ComplexityEstimator(model_path)
+        # JUSTIFICATION: A corrupt or version-incompatible pickle can raise almost anything
+        except Exception:  # pylint: disable=broad-exception-caught
+            return ComplexityEstimator(None)
 
     def _create_progress_task(self, progress_monitor, limit, impact_scores):
         """Create progress task for complexity estimation"""
