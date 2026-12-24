@@ -2,6 +2,9 @@
 
 import ast
 from pathlib import Path
+
+import pytest
+
 from pytest_coverage_impact.gateways.call_graph import (
     CallGraph,
     CallGraphVisitor,
@@ -91,3 +94,20 @@ def test_find_python_files(tmp_path: Path):
     assert "module1.py" in file_names
     assert "module2.py" in file_names
     assert len([f for f in files if "__pycache__" in str(f)]) == 0
+
+
+def _mutual_recursion_graph(order):
+    """a and b call each other and b calls x, with nodes registered in the given order."""
+    graph = CallGraph()
+    for name in order:
+        graph.add_function(FunctionMetadata(f"m.py::{name}", "m.py", 1))
+    graph.add_call("m.py::a", "m.py::b")
+    graph.add_call("m.py::b", "m.py::a")
+    graph.add_call("m.py::b", "m.py::x")
+    return graph
+
+
+@pytest.mark.parametrize("order", [("a", "b", "x"), ("x", "b", "a"), ("b", "x", "a"), ("a", "x", "b")])
+def test_impact_with_a_cycle_does_not_depend_on_visit_order(order):
+    impacts = _mutual_recursion_graph(order).calculate_all_impacts()
+    assert impacts == {"m.py::a": 2, "m.py::b": 2, "m.py::x": 3}

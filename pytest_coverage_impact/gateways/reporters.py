@@ -144,7 +144,7 @@ class TerminalReporter:
         table.add_column("Score", justify="right", style="#F9A602")
         table.add_column("Impact", justify="right", style="#C41E3A")
         table.add_column("Complexity", justify="right", style="#F9A602")
-        table.add_column("Coverage %", justify="right", style="#00EEFF")
+        table.add_column("File Cov %", justify="right", style="#00EEFF")
         table.add_column("File", style="#007BFF")
         table.add_column("Function", style="#F9A602")
 

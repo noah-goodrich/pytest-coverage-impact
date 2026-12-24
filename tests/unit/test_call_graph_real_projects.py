@@ -256,3 +256,86 @@ def test_get_impact_of_unknown_function_is_zero(missing):
     graph = CallGraph()
     graph.calculate_all_impacts()
     assert graph.get_impact(missing) == 0
+
+
+def test_bare_call_to_a_builtin_is_not_linked_to_a_project_function_that_shadows_it(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "store.py": "def open(path):\n    return path\n",
+            "user.py": "def read(p):\n    return open(p)\n",
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    assert graph.graph["store.py::open"]["called_by"] == set()
+    assert graph.calculate_all_impacts()["store.py::open"] == 0
+
+
+def test_names_imported_from_outside_the_project_are_not_linked(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "a.py": "def run():\n    return 1\n",
+            "b.py": "def run():\n    return 2\n",
+            "c.py": "def run():\n    return 3\n",
+            "user.py": "from subprocess import run\n\n\ndef go():\n    return run(['ls'])\n",
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    for name in ("a.py::run", "b.py::run", "c.py::run"):
+        assert graph.graph[name]["called_by"] == set()
+
+
+def test_a_from_import_links_only_the_imported_definition(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "a.py": "def run():\n    return 1\n",
+            "b.py": "def run():\n    return 2\n",
+            "user.py": "from b import run\n\n\ndef go():\n    return run()\n",
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    assert graph.graph["user.py::go"]["calls"] == {"b.py::run"}
+    assert graph.graph["a.py::run"]["called_by"] == set()
+
+
+def test_aliased_and_relative_imports_resolve_to_the_definition(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/helpers.py": "def work():\n    return 1\n",
+            "pkg/other.py": "def work():\n    return 2\n",
+            "pkg/user.py": "from .helpers import work as w\n\n\ndef go():\n    return w()\n",
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    assert graph.graph["pkg/user.py::go"]["calls"] == {"pkg/helpers.py::work"}
+    assert graph.graph["pkg/other.py::work"]["called_by"] == set()
+
+
+def test_a_name_re_exported_by_a_package_init_resolves_to_its_definition(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "pkg/__init__.py": "from pkg.core import work\n",
+            "pkg/core.py": "def work():\n    return 1\n",
+            "user.py": "from pkg import work\n\n\ndef go():\n    return work()\n",
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    assert graph.graph["user.py::go"]["calls"] == {"pkg/core.py::work"}
+
+
+def test_a_source_layout_prefix_does_not_break_import_resolution(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "src/app/__init__.py": "",
+            "src/app/core.py": "def work():\n    return 1\n",
+            "src/app/user.py": "from app.core import work\n\n\ndef go():\n    return work()\n",
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    assert graph.graph["src/app/user.py::go"]["calls"] == {"src/app/core.py::work"}

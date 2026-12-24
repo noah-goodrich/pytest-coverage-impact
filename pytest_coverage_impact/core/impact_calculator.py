@@ -72,10 +72,11 @@ class ImpactCalculator:
 
     def get_function_coverage(
         self, file_path: str, line_num: int, package_prefix: Optional[str] = None
-    ) -> Tuple[bool, float, int]:
+    ) -> Tuple[bool, Optional[float], int]:
         """Get coverage information for a function
 
-        Uses pre-computed path mapping for fast lookups.
+        Uses pre-computed path mapping for fast lookups. The percentage is for the whole
+        file, not for the function.
 
         Args:
             file_path: Relative file path
@@ -83,7 +84,8 @@ class ImpactCalculator:
             package_prefix: Optional package prefix to match in coverage data
 
         Returns:
-            Tuple of (is_covered, coverage_percentage, missing_lines)
+            Tuple of (is_covered, coverage_percentage, missing_lines). The percentage is
+            None when the file is not in the coverage data (unknown, not 0%).
         """
         # Try normalized path lookup (single attempt instead of multiple)
         normalized = self._normalize_path(file_path, package_prefix)
@@ -105,7 +107,7 @@ class ImpactCalculator:
                 return self._extract_summary_from_data(files_data[file_key], line_num)
 
         # File not in coverage data
-        return False, 0.0, 0
+        return False, None, 0
 
     @staticmethod
     def _extract_summary_from_data(file_data: Dict, line_num: int) -> Tuple[bool, float, int]:
@@ -187,8 +189,8 @@ class ImpactCalculator:
 
         is_covered, coverage_pct, missing_lines = self.get_function_coverage(file_path, line_num, package_prefix)
 
-        # Calculate impact score: impact * (1 - coverage)
-        impact_score = impact * (1.0 - coverage_pct)
+        # Calculate impact score: impact * (1 - coverage); unmeasured files count as uncovered
+        impact_score = impact * (1.0 - (coverage_pct or 0.0))
 
         return {
             "function": func_name,

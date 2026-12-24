@@ -126,6 +126,20 @@ def test_missing_coverage_percentage_shows_na():
     assert "N/A" in output()
 
 
+def test_unmeasured_function_shows_na_and_measured_zero_shows_zero():
+    reporter, output = make_reporter()
+    reporter.generate_report([item("a.py::unknown", coverage_percentage=None), item("a.py::zero", coverage_percentage=0.0)])
+    rows = {line for line in output().splitlines() if "unknown" in line or "zero" in line}
+    assert any("N/A" in line for line in rows if "unknown" in line)
+    assert any("0.0%" in line for line in rows if "zero" in line)
+
+
+def test_coverage_column_is_labelled_as_file_level():
+    reporter, output = make_reporter()
+    reporter.generate_report([item()])
+    assert "File Cov" in output()
+
+
 def test_json_reporter_round_trips_through_a_file(tmp_path):
     out = tmp_path / "report.json"
     scores = [item("a.py::one"), item("a.py::two")]

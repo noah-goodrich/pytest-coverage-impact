@@ -44,7 +44,7 @@ def test_impact_calculator_extra_coverage():
     # Just ensure we hit line 108 (not found) coverage
     is_cov, pct, missing = calc.get_function_coverage("unknown.py", 1)
     assert not is_cov
-    assert pct == 0.0
+    assert pct is None
 
     # Test zero total lines case (line 117 branch)
     is_cov, pct, missing = calc.get_function_coverage("f2.py", 20)

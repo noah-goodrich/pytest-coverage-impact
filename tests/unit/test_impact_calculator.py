@@ -85,8 +85,23 @@ def test_get_function_coverage_file_not_found():
     is_covered, coverage_pct, missing_lines = calculator.get_function_coverage("module.py", 10)
 
     assert is_covered is False
-    assert coverage_pct == 0.0
+    assert coverage_pct is None
     assert missing_lines == 0
+
+
+def test_unmeasured_file_has_no_coverage_percentage_but_still_scores_as_uncovered():
+    """A file missing from coverage.json is unknown (None), not 0% covered."""
+    call_graph = CallGraph()
+    call_graph.add_function(FunctionMetadata("a.py::f", "a.py", 1))
+    call_graph.add_function(FunctionMetadata("b.py::g", "b.py", 1))
+    call_graph.add_call("b.py::g", "a.py::f")
+    coverage_data = {
+        "files": {"b.py": {"summary": {"num_statements": 4, "covered_lines": 0}, "executed_lines": [], "missing_lines": [1]}}
+    }
+    scores = {s["function"]: s for s in ImpactCalculator(call_graph, coverage_data).calculate_impact_scores()}
+    assert scores["a.py::f"]["coverage_percentage"] is None
+    assert scores["a.py::f"]["impact_score"] == scores["a.py::f"]["impact"]
+    assert scores["b.py::g"]["coverage_percentage"] == 0.0
 
 
 def test_get_function_coverage_with_package_prefix():
