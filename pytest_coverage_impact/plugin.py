@@ -312,7 +312,9 @@ def _run_analysis(analyzer, coverage_file, model_path, config):
         prioritized = results["prioritized"]
 
         if telemetry:
-            telemetry.step(f"Found {len(call_graph.graph)} functions")
+            # Unresolved call targets (builtins, third-party calls) are in the graph without a file
+            defined = sum(1 for data in call_graph.graph.values() if data["file"])
+            telemetry.step(f"Found {defined} functions")
             telemetry.step(f"Calculated scores for {len(impact_scores)} functions")
 
             if complexity_scores:
