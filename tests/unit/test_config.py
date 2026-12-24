@@ -29,21 +29,19 @@ def test_get_model_path_default_bundled_model(monkeypatch):
     assert model_path.exists()
 
 
-def test_get_model_path_ini_file_absolute():
-    """Test pytest.ini with absolute file path"""
+def test_get_model_path_ini_file_absolute(tmp_path):
+    """An absolute ini path wins over the project root and is returned resolved"""
+    model_file = tmp_path / "models" / "complexity_model_v1.0.pkl"
+    model_file.parent.mkdir()
+    model_file.touch()
+    elsewhere = tmp_path / "project"
+    elsewhere.mkdir()
+
     config = Mock()
-    config.getini = Mock(return_value="/tmp/models/complexity_model_v1.0.pkl")
+    config.getini = Mock(return_value=str(model_file))
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        model_file = Path(tmpdir) / "complexity_model_v1.0.pkl"
-        model_file.touch()
-
-        config.getini = Mock(return_value=str(model_file))
-        project_root = Path("/tmp/test_project")
-
-        model_path = get_model_path(config, project_root)
-
-        assert model_path == model_file.resolve()
+    assert get_model_path(config, elsewhere) == model_file.resolve()
+    config.getini.assert_called_once_with("coverage_impact_model_path")
 
 
 def test_get_model_path_ini_file_relative():

@@ -19,6 +19,18 @@ class FunctionMetadata:
     class_name: str | None = None
 
 
+def _module_level_imports(tree: ast.AST):
+    """Yield the ``from`` imports that run at module level (also inside ``if`` and ``try``)"""
+    pending = list(getattr(tree, "body", []))
+    while pending:
+        node = pending.pop(0)
+        if isinstance(node, ast.ImportFrom):
+            yield node
+        elif isinstance(node, (ast.If, ast.Try, ast.With)):
+            pending[:0] = [*node.body, *getattr(node, "orelse", []), *getattr(node, "finalbody", [])]
+            pending[:0] = [h_node for handler in getattr(node, "handlers", []) for h_node in handler.body]
+
+
 class CallGraph:
     """Represents the call graph of a codebase"""
 
@@ -34,6 +46,43 @@ class CallGraph:
             }
         )
         self._impact_cache: dict[str, int] = {}
+        # file -> {local name: (module, relative level, original name)} for ``from m import n``
+        self.from_imports: dict[str, dict[str, tuple[str, int, str]]] = {}
+        # file -> [(module, relative level)] for ``from m import *``
+        self.star_imports: dict[str, list[tuple[str, int]]] = {}
+        self.project_files: set[str] = set()
+        # name of the analysed directory; ``from <name>.mod import f`` is relative to it
+        self.root_name = ""
+        self._module_file_cache: dict[tuple[str, int, str], list[str]] = {}
+
+    def add_imports(self, file_path: str, tree: ast.AST) -> None:
+        """Record the ``from ... import`` names of a file so bare calls can follow them
+
+        Module-level imports win. Imports made inside functions only fill names the module
+        level does not bind, so one function's local import cannot rebind the others.
+        """
+        self.project_files.add(file_path.replace("\\", "/"))
+        named: dict[str, tuple[str, int, str]] = {}
+        stars: list[tuple[str, int]] = []
+        module_level = list(_module_level_imports(tree))
+        local = [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n not in module_level]
+        for node in module_level:
+            self._record_import(node, named, stars, overwrite=True)
+        for node in local:
+            self._record_import(node, named, stars, overwrite=False)
+        self.from_imports[file_path] = named
+        self.star_imports[file_path] = stars
+
+    @staticmethod
+    def _record_import(node: ast.ImportFrom, named: dict, stars: list, overwrite: bool) -> None:
+        """Add the names bound by one ``from`` import to a file's tables"""
+        for alias in node.names:
+            if alias.name == "*":
+                stars.append((node.module or "", node.level))
+            elif overwrite:
+                named[alias.asname or alias.name] = (node.module or "", node.level, alias.name)
+            else:
+                named.setdefault(alias.asname or alias.name, (node.module or "", node.level, alias.name))
 
     def add_function(self, metadata: FunctionMetadata) -> None:
         """Add a function definition to the graph"""
@@ -65,6 +114,103 @@ class CallGraph:
                     class_methods[key].append(full_name)
 
         return class_methods
+
+    def _build_module_functions_mapping(self) -> dict[str, list[str]]:
+        """Map bare function names to the full names of module-level definitions."""
+        module_functions: dict[str, list[str]] = defaultdict(list)
+        for full_name, func_data in self.graph.items():
+            if func_data.get("file") and not func_data.get("class_name"):
+                module_functions[full_name.rsplit("::", 1)[-1]].append(full_name)
+        return module_functions
+
+    def _module_files(self, module: str, level: int, importing_file: str) -> list[str]:
+        """Project files that an import statement in ``importing_file`` can refer to.
+
+        Empty when the module lives outside the project (standard library, third party).
+        """
+        importing_dir = importing_file.replace("\\", "/").rpartition("/")[0]
+        key = (module, level, importing_dir if level else "")
+        if key not in self._module_file_cache:
+            self._module_file_cache[key] = self._find_module_files(module, level, importing_dir)
+        return self._module_file_cache[key]
+
+    def _find_module_files(self, module: str, level: int, importing_dir: str) -> list[str]:
+        """Match a dotted module path against the files of the graph"""
+        parts = [part for part in module.split(".") if part]
+        files = self.project_files | {data["file"] for data in self.graph.values() if data.get("file")}
+        if level:
+            base = importing_dir.split("/") if importing_dir else []
+            wanted = [[*base[: max(len(base) - (level - 1), 0)], *parts]]
+        else:
+            # when the analysed directory is the package itself, its name is not in the file paths
+            # and only imports that name it can refer to its files
+            wanted = [] if "__init__.py" in files else [parts]
+            if parts and parts[0] == self.root_name:
+                wanted.append(parts[1:])
+
+        paths = []
+        for path in wanted:
+            joined = "/".join(path)
+            paths += [f"{joined}.py", f"{joined}/__init__.py"] if joined else ["__init__.py"]
+        return sorted(f for f in files if any(self._file_matches(f, path, files, bool(level)) for path in paths))
+
+    @staticmethod
+    def _file_matches(file_path: str, path: str, files: set[str], exact_only: bool) -> bool:
+        """True when ``file_path`` is ``path``, or sits below a source root such as ``src/``
+
+        A directory that is a package is not a source root: ``from logging import x`` must not
+        match ``pkg/logging.py``.
+        """
+        if file_path == path:
+            return True
+        if exact_only or not file_path.endswith(f"/{path}"):
+            return False
+        prefix = file_path[: -len(path) - 1]
+        return f"{prefix}/__init__.py" not in files
+
+    def _resolve_name_in_file(
+        self, file_path: str, name: str, module_functions: dict[str, list[str]], seen: set[tuple[str, str]]
+    ) -> list[str]:
+        """Find the module-level definitions a bare ``name`` refers to inside ``file_path``.
+
+        A definition in the file itself wins. Otherwise the name must come from a project
+        module through ``from ... import``, possibly re-exported by a package. Builtins,
+        names from outside the project and names that are not defined anywhere stay unlinked.
+        """
+        if (file_path, name) in seen:
+            return []
+        seen.add((file_path, name))
+
+        own = [full for full in module_functions.get(name, []) if full.split("::", 1)[0] == file_path]
+        if own:
+            return own
+
+        binding = self.from_imports.get(file_path, {}).get(name)
+        if binding:
+            sources = [binding]
+        else:
+            sources = [(module, level, name) for module, level in self.star_imports.get(file_path, [])]
+
+        resolved: list[str] = []
+        for module, level, original in sources:
+            for target in self._module_files(module, level, file_path):
+                resolved.extend(self._resolve_name_in_file(target, original, module_functions, seen))
+        return resolved
+
+    def _resolve_function_call(
+        self, call: str, caller_name: str, caller_data: dict, module_functions: dict[str, list[str]]
+    ) -> tuple[list[str], list[str]]:
+        """Resolve a bare call such as ``helper()`` to module-level definitions.
+
+        Follows the caller file's own definitions and its ``from ... import`` names.
+        Recursion is not linked. The raw call is replaced only when a definition was found.
+        """
+        file_path = caller_data["file"]
+        if not file_path:
+            return [], []
+        targets = self._resolve_name_in_file(file_path, call, module_functions, set())
+        resolved = [name for name in targets if name != caller_name]
+        return (resolved, [call]) if targets else ([], [])
 
     def _resolve_method_call(self, call: str, class_methods: dict[str, list[str]]) -> tuple[list[str], list[str]]:
         """Resolve a single method call to actual method definitions
@@ -145,7 +291,7 @@ class CallGraph:
             self.graph[call_to_add]["called_by"].add(caller_name)
 
     def resolve_method_calls(self, progress_monitor=None) -> None:
-        """Resolve method calls like logger.error() to actual method definitions
+        """Resolve method calls like logger.error() and bare calls like helper() to definitions
 
         This matches calls like:
         - logger.error() → SnowfortLogger.error()
@@ -155,7 +301,9 @@ class CallGraph:
         Args:
             progress_monitor: Optional progress monitor for showing progress
         """
+        self._module_file_cache = {}
         class_methods = self._build_class_methods_mapping()
+        module_functions = self._build_module_functions_mapping()
 
         # Create progress task if monitor provided
         task_id = None
@@ -169,7 +317,12 @@ class CallGraph:
             calls_to_add = []
 
             for call in caller_data["calls"]:
-                new_calls_to_add, new_calls_to_remove = self._resolve_method_call(call, class_methods)
+                if "." not in call:
+                    new_calls_to_add, new_calls_to_remove = self._resolve_function_call(
+                        call, caller_name, caller_data, module_functions
+                    )
+                else:
+                    new_calls_to_add, new_calls_to_remove = self._resolve_method_call(call, class_methods)
                 calls_to_add.extend(new_calls_to_add)
                 calls_to_remove.extend(new_calls_to_remove)
 
@@ -195,49 +348,76 @@ class CallGraph:
         Impact = direct_callers + sum(impact of all direct_callers)
         This is much faster than calling get_impact() for each function individually.
 
-        Uses memoization and processes functions in dependency order to avoid redundant calculations.
+        Callers are counted per component of mutually recursive functions (strongly connected
+        components), so the result does not depend on the order the functions are visited in.
+        Functions in the same cycle share one impact.
 
         Returns:
             Dictionary mapping function names to their impact scores
         """
-        visited: set[str] = set()
+        impacts: dict[str, int] = {}
+        # Callers' components come out of Tarjan's algorithm before the components they call,
+        # so every external caller already has its impact when a component is computed.
+        for component in self._strongly_connected_components():
+            members = set(component)
+            total = 0
+            for func_name in component:
+                for caller in self.graph[func_name]["called_by"]:
+                    total += 1
+                    if caller not in members:
+                        total += impacts[caller]
+            # functions in a cycle call each other, so they share one impact
+            for func_name in component:
+                impacts[func_name] = total
 
-        def compute_impact(func_name: str) -> int:
-            """Compute impact for a function using memoization"""
-            # Check cache first
-            if func_name in self._impact_cache:
-                return self._impact_cache[func_name]
+        self._impact_cache = impacts
+        return dict(impacts)
 
-            # Check for cycles
-            if func_name in visited:
-                # Cycle detected - return 0 to break recursion
-                return 0
+    def _strongly_connected_components(self) -> list[list[str]]:
+        """Tarjan's algorithm over the ``called_by`` edges, without recursion"""
+        index: dict[str, int] = {}
+        low: dict[str, int] = {}
+        on_stack: set[str] = set()
+        stack: list[str] = []
+        components: list[list[str]] = []
 
-            visited.add(func_name)
+        for root in list(self.graph):
+            if root in index:
+                continue
+            index[root] = low[root] = len(index)
+            stack.append(root)
+            on_stack.add(root)
+            work = [(root, iter(self.graph[root]["called_by"]))]
+            while work:
+                node, callers = work[-1]
+                for caller in callers:
+                    if caller not in index:
+                        index[caller] = low[caller] = len(index)
+                        stack.append(caller)
+                        on_stack.add(caller)
+                        work.append((caller, iter(self.graph[caller]["called_by"])))
+                        break
+                    if caller in on_stack:
+                        low[node] = min(low[node], index[caller])
+                else:
+                    work.pop()
+                    if work:
+                        parent = work[-1][0]
+                        low[parent] = min(low[parent], low[node])
+                    if low[node] == index[node]:
+                        components.append(self._pop_component(stack, on_stack, node))
+        return components
 
-            # Count direct callers
-            direct_calls = len(self.graph[func_name]["called_by"])
-
-            # Count indirect calls: sum of impacts of all direct callers
-            indirect_calls = 0
-            for caller in self.graph[func_name]["called_by"]:
-                indirect_calls += compute_impact(caller)
-
-            total_impact = direct_calls + indirect_calls
-
-            # Cache and return
-            self._impact_cache[func_name] = total_impact
-            visited.remove(func_name)  # Remove from visited after processing
-
-            return total_impact
-
-        # Compute impact for all functions
-        for func_name in self.graph:
-            if func_name not in self._impact_cache:
-                compute_impact(func_name)
-
-        # Return all cached impacts
-        return dict(self._impact_cache)
+    @staticmethod
+    def _pop_component(stack: list[str], on_stack: set[str], root: str) -> list[str]:
+        """Pop the members of the component rooted at ``root`` off Tarjan's stack"""
+        component = []
+        while True:
+            member = stack.pop()
+            on_stack.discard(member)
+            component.append(member)
+            if member == root:
+                return component
 
     def get_impact(self, function_name: str) -> int:
         """Calculate total impact (direct + indirect callers) for a function
@@ -349,11 +529,18 @@ class FunctionVisitor(ast.NodeVisitor):
         visitor = CallGraphVisitor()
         self._run_visitor(visitor, node)
 
-        # Add call relationships
-        for called_func in visitor.calls:
+        # Add call relationships; a parameter shadows any function of the same name
+        parameters = {arg.arg for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)}
+        parameters.update(arg.arg for arg in (node.args.vararg, node.args.kwarg) if arg)
+        for called_func in visitor.calls - parameters:
             self.call_graph.add_call(caller=full_name, callee=called_func)
 
         self.generic_visit(node)
+
+    # JUSTIFICATION: Required by ast.NodeVisitor interface which uses camelCase for visit_ methods
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):  # pylint: disable=invalid-name
+        """Treat ``async def`` exactly like ``def``"""
+        self.visit_FunctionDef(node)
 
     def _check_if_interface(self, node):
         """Check if class inherits from Protocol or ABC"""
@@ -458,6 +645,7 @@ def build_call_graph(
     call_graph = CallGraph()
     files = find_python_files(root, exclude_patterns=exclude_patterns)
     root_path = Path(root).resolve()
+    call_graph.root_name = root_path.name
 
     # Create progress task for file parsing
     file_task_id = None
@@ -481,6 +669,7 @@ def build_call_graph(
             # Extract all function and method definitions
             visitor = FunctionVisitor(call_graph, file_path_rel)
             _run_visitor(visitor, tree)
+            call_graph.add_imports(file_path_rel, tree)
 
             # Update progress with current file
             if progress_monitor and file_task_id:

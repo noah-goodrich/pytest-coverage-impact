@@ -1,10 +1,11 @@
-from pathlib import Path
+"""Functional tests that run the plugin through pytester."""
 
 # Do NOT set PYTEST_PLUGINS here as it's already registered via entry points in this environment.
 # Setting it here causes "Plugin already registered" ValueError.
 
 
 def test_plugin_help(pytester):
+    """The CLI help lists the plugin option."""
     # The plugin should be auto-discovered via entry points
     result = pytester.runpytest("--help")
     # Check for a unique option
@@ -16,6 +17,7 @@ def test_plugin_help(pytester):
 
 
 def test_plugin_basic_run(pytester):
+    """A run with the flag prints the banner."""
     # Create a simple test file
     pytester.makepyfile("""
         def test_pass():
@@ -35,6 +37,7 @@ def test_plugin_basic_run(pytester):
 
 
 def test_plugin_collect(pytester):
+    """The collect flag exits cleanly."""
     pytester.makepyfile("""
         def my_func():
             pass
@@ -49,14 +52,15 @@ def test_plugin_collect(pytester):
 
 
 def test_plugin_train(pytester):
+    """The train flag prints the training banner."""
     # Provide valid training data
-    Path("data.json").write_text(
+    (pytester.path / "data.json").write_text(
         '{"examples": [{"features": {"lines": 10}, "complexity_label": 0.5, "function": "f"}]}'
     )
 
     result = pytester.runpytest_subprocess("--coverage-impact-train-model", "data.json", "-c", "/dev/null")
     # Might exit 0 if training finishes
-    assert result.ret == 0 or result.ret == 1  # 1 if ml deps missing, 0 if success
+    assert result.ret in (0, 1)  # 1 if ml deps missing, 0 if success
     result.stdout.fnmatch_lines(
         [
             "*Training ML Model*",

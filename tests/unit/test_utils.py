@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pytest_coverage_impact.gateways.utils import (
     find_function_node_by_line,
+    find_function_node_in_tree,
     parse_ast_tree,
     resolve_model_path_with_auto_detect,
     resolve_path,
@@ -154,3 +155,10 @@ def test_resolve_model_path_with_auto_detect_custom_prefix_suffix(tmp_path):
 
     result = resolve_model_path_with_auto_detect("models", project_root, prefix="custom_v", suffix=".json")
     assert result == (model_dir / "custom_v2.0.json").resolve()
+
+
+def test_find_function_node_in_tree_finds_sync_and_async_definitions():
+    tree = ast.parse("def sync():\n    return 1\n\n\nasync def later():\n    return 2\n")
+    assert find_function_node_in_tree(tree, 1).name == "sync"
+    assert find_function_node_in_tree(tree, 5).name == "later"
+    assert find_function_node_in_tree(tree, 2) is None

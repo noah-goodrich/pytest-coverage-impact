@@ -52,7 +52,28 @@ def resolve_model_path_with_auto_detect(
     return None
 
 
-def find_function_node_by_line(file_path: Path, line_num: int) -> Optional[ast.FunctionDef]:
+FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def find_function_node_in_tree(tree: ast.AST, line_num: int) -> Optional[ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Find a function (sync or async) in a parsed tree by its definition line
+
+    Args:
+        tree: Parsed module tree
+        line_num: Line number of function definition
+
+    Returns:
+        Function AST node, or None if not found
+    """
+    for node in ast.walk(tree):
+        if isinstance(node, FUNCTION_NODES) and node.lineno == line_num:
+            return node
+    return None
+
+
+def find_function_node_by_line(
+    file_path: Path, line_num: int
+) -> Optional[ast.FunctionDef | ast.AsyncFunctionDef]:
     """Find a function AST node by line number in a file
 
     Args:
@@ -65,14 +86,7 @@ def find_function_node_by_line(file_path: Path, line_num: int) -> Optional[ast.F
     tree = parse_ast_tree(file_path)
     if not tree:
         return None
-
-    # Find function node
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef):
-            if node.lineno == line_num:
-                return node
-
-    return None
+    return find_function_node_in_tree(tree, line_num)
 
 
 def parse_ast_tree(file_path: Path) -> Optional[ast.AST]:

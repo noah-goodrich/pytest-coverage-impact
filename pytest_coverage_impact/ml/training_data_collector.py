@@ -70,7 +70,9 @@ class TrainingDataCollector:
 
         return True
 
-    def _extract_function_node(self, func_file: Path, line_num: int) -> Optional[ast.FunctionDef]:
+    def _extract_function_node(
+        self, func_file: Path, line_num: int
+    ) -> Optional[ast.FunctionDef | ast.AsyncFunctionDef]:
         """Extract function AST node from file
 
         Args:
@@ -78,7 +80,7 @@ class TrainingDataCollector:
             line_num: Line number of function definition
 
         Returns:
-            FunctionDef AST node, or None if not found
+            Function AST node (sync or async), or None if not found
         """
         return find_function_node_by_line(func_file, line_num)
 

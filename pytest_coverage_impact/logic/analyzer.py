@@ -19,10 +19,11 @@ from pytest_coverage_impact.core.prioritizer import Prioritizer
 from pytest_coverage_impact.gateways.call_graph import build_call_graph
 from pytest_coverage_impact.gateways.progress import ProgressMonitor
 from pytest_coverage_impact.gateways.utils import (
+    find_function_node_in_tree,
     parse_ast_tree,
     resolve_model_path_with_auto_detect,
 )
-from pytest_coverage_impact.ml.complexity_estimator import ComplexityEstimator
+from pytest_coverage_impact.ml.complexity_estimator import ComplexityEstimator, ModelPredictionError
 
 
 class CoverageImpactAnalyzer:
@@ -169,7 +170,7 @@ class CoverageImpactAnalyzer:
             model_path = None
 
         try:
-            estimator = ComplexityEstimator(model_path)
+            estimator = self._load_estimator(model_path)
             task_id = self._create_progress_task(progress_monitor, limit, impact_scores)
 
             # Estimate complexity for top functions (limit for performance)
@@ -188,6 +189,15 @@ class CoverageImpactAnalyzer:
             pass
 
         return complexity_scores, confidence_scores
+
+    def _load_estimator(self, model_path: Path | None) -> ComplexityEstimator:
+        """Load the ML estimator, falling back to the heuristic when the model is unusable."""
+        try:
+            return ComplexityEstimator(model_path)
+        # JUSTIFICATION: A corrupt or version-incompatible pickle can raise almost anything
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            self.telemetry.warning(f"Could not load model {model_path} ({e}); using heuristic complexity")
+            return ComplexityEstimator(None)
 
     def _create_progress_task(self, progress_monitor, limit, impact_scores):
         """Create progress task for complexity estimation"""
@@ -301,17 +311,17 @@ class CoverageImpactAnalyzer:
             return None, None, None
 
         # Find function node in cached tree
-        func_node = None
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef):
-                if node.lineno == line_num:
-                    func_node = node
-                    break
-
+        func_node = find_function_node_in_tree(tree, line_num)
         if not func_node:
             return None, None, None
 
-        score, lower, upper = estimator.estimate_complexity(func_node, tree, str(func_file))
+        try:
+            score, lower, upper = estimator.estimate_complexity(func_node, tree, str(func_file))
+        except ModelPredictionError as e:
+            # typically a scikit-learn version mismatch: every prediction would fail the same way
+            self.telemetry.warning(f"Model prediction failed ({e}); using heuristic complexity")
+            estimator.model = None
+            score, lower, upper = estimator.estimate_complexity(func_node, tree, str(func_file))
         return score, lower, upper
 
     def get_model_path(self, cli_model_path: str | None = None) -> Path | None:

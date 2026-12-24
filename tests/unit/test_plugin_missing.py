@@ -1,6 +1,6 @@
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 from pytest_coverage_impact import plugin
 
@@ -27,8 +27,7 @@ def test_pytest_configure_hooks(tmp_path):
         lambda x: str(tmp_path / "collect") if x == "--coverage-impact-collect-training-data" else None
     )
     with patch("pytest_coverage_impact.plugin._collect_training_data") as mock_collect:
-        with pytest.raises(SystemExit):
-            plugin.pytest_configure(config)
+        assert plugin.pytest_cmdline_main(config) == 0
         assert mock_collect.called
 
 
@@ -40,8 +39,7 @@ def test_pytest_configure_train_hooks(tmp_path):
     )
 
     with patch("pytest_coverage_impact.plugin._train_model") as mock_train:
-        with pytest.raises(SystemExit):
-            plugin.pytest_configure(config)
+        assert plugin.pytest_cmdline_main(config) == 0
         assert mock_train.called
 
 
@@ -50,8 +48,7 @@ def test_pytest_configure_combined_hooks():
     config.getoption.side_effect = lambda x: True if x == "--coverage-impact-train" else None
 
     with patch("pytest_coverage_impact.plugin._train_combined") as mock_train_comb:
-        with pytest.raises(SystemExit):
-            plugin.pytest_configure(config)
+        assert plugin.pytest_cmdline_main(config) == 0
         assert mock_train_comb.called
 
 
@@ -120,16 +117,19 @@ def test_pytest_sessionfinish_run_analysis_exception(tmp_path):
 
 def test_pytest_load_initial_conftests():
     args = ["--coverage-impact"]
-    plugin.pytest_load_initial_conftests(args)
-    assert "--cov-report=json" in args
+    early = SimpleNamespace(known_args_namespace=SimpleNamespace(cov_report={}))
+    next(plugin.pytest_load_initial_conftests(args, early))
+    assert any(a.startswith("--cov-report=json") for a in args)
 
-    args2 = ["--coverage-impact", "--cov-report=json"]
-    plugin.pytest_load_initial_conftests(args2)
-    assert args2.count("--cov-report=json") == 1
+    args2 = ["--coverage-impact", "--cov-report=json:out.json"]
+    early2 = SimpleNamespace(known_args_namespace=SimpleNamespace(cov_report={"json": "out.json"}))
+    next(plugin.pytest_load_initial_conftests(args2, early2))
+    assert args2 == ["--coverage-impact", "--cov-report=json:out.json"]
 
 
 def test_pytest_load_initial_conftests_no_coverage_impact_disables():
     """When --no-coverage-impact is passed, do not add --cov-report=json even if --coverage-impact is in addopts."""
     args = ["--coverage-impact", "--no-coverage-impact"]
-    plugin.pytest_load_initial_conftests(args)
-    assert "--cov-report=json" not in args
+    early = SimpleNamespace(known_args_namespace=SimpleNamespace(cov_report={}))
+    next(plugin.pytest_load_initial_conftests(args, early))
+    assert args == ["--coverage-impact", "--no-coverage-impact"]

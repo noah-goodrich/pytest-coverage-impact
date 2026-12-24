@@ -29,7 +29,7 @@ pytest --cov=your_project --coverage-impact --coverage-impact-json=report.json
 - **Score**: Priority score (higher = more important)
 - **Impact**: Call frequency × coverage gap
 - **Complexity**: ML-predicted complexity (0-1 scale) with confidence interval
-- **Coverage %**: Current test coverage
+- **File Cov %**: Test coverage of the whole file the function lives in (N/A when the file is not in coverage.json)
 
 ### Priority Score
 

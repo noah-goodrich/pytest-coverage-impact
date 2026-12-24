@@ -60,9 +60,9 @@ def test_ml_gateway_error_traps(tmp_path):
     path = tmp_path / "data.json"
     path.touch()
 
-    # Use raises since handle_collect_training_data re-raises
+    # a failed collection is a clean exit with status 1, never an INTERNALERROR
     with patch("pytest_coverage_impact.ml.gateway.TrainingDataCollector", side_effect=Exception("error")):
-        with pytest.raises(Exception, match="error"):
+        with pytest.raises(pytest.exit.Exception, match="collection failed"):
             gateway.handle_collect_training_data(path)
 
 

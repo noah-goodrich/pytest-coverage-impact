@@ -105,7 +105,9 @@ warn_return_any = true
 warn_unused_configs = true
 
 [tool.pylint.main]
-load-plugins = ["clean_architecture_linter"]
+# The clean-architecture plugin is not a dev dependency; the Makefile loads it
+# explicitly when it is installed. telemetry.py is synced from a shared kit.
+ignore-paths = ["pytest_coverage_impact/interface/telemetry.py"]
 
 [tool.pylint.format]
 max-line-length = 120

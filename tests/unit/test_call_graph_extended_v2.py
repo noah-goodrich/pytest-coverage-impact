@@ -22,12 +22,13 @@ def test_call_graph_exclude_patterns(tmp_path):
     assert files[0].name == "a.py"
 
 
-def test_call_graph_impact_cached():
+def test_call_graph_impact_is_recomputed_and_then_served_from_the_cache():
     cg = CallGraph()
     cg.graph = {"f1": {"called_by": set()}}
     cg._impact_cache = {"f1": 100}
     impacts = cg.calculate_all_impacts()
-    assert impacts["f1"] == 100
+    assert impacts["f1"] == 0
+    assert cg.get_impact("f1") == 0
 
 
 def test_call_graph_cycle_detection():

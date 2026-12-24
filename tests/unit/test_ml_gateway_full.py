@@ -14,19 +14,19 @@ def gateway() -> MLGateway:
 
 def test_gateway_handle_collect_error(gateway):
     with patch("pytest_coverage_impact.ml.gateway.TrainingDataCollector", side_effect=Exception("Fail")):
-        with pytest.raises(Exception):
+        with pytest.raises(pytest.exit.Exception):
             gateway.handle_collect_training_data(Path("out"))
 
 
 def test_gateway_load_training_data_error(gateway):
     with patch("builtins.open", side_effect=Exception("Read fail")):
-        with pytest.raises(SystemExit):
+        with pytest.raises(pytest.exit.Exception):
             gateway._load_training_data(Path("data.json"))
 
 
 def test_gateway_train_and_save_error(gateway):
     with patch("pytest_coverage_impact.ml.gateway.ComplexityModel", side_effect=Exception("Model fail")):
-        with pytest.raises(SystemExit):
+        with pytest.raises(pytest.exit.Exception):
             gateway._train_and_save_model([], Path("source.json"))
 
 

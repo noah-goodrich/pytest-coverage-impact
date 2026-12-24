@@ -8,6 +8,10 @@ from pytest_coverage_impact.ml.complexity_model import ComplexityModel
 from pytest_coverage_impact.ml.feature_extractor import FeatureExtractor
 
 
+class ModelPredictionError(RuntimeError):
+    """The loaded model could not produce a prediction (for example a version mismatch)"""
+
+
 class ComplexityEstimator:
     """Estimate test complexity for functions with confidence intervals"""
 
@@ -62,8 +66,11 @@ class ComplexityEstimator:
         features = FeatureExtractor.extract_features(func_node, module_tree, file_path)
 
         # Predict with confidence intervals
-        # Predict with confidence intervals
-        score, lower, upper = self.model.predict_with_confidence(features, self.confidence_level)
+        try:
+            score, lower, upper = self.model.predict_with_confidence(features, self.confidence_level)
+        # JUSTIFICATION: a stale or incompatible pickle can fail with almost any exception type
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            raise ModelPredictionError(str(e)) from e
         return (score, lower, upper)
 
     def _fallback_complexity(self, func_node: ast.FunctionDef) -> float:

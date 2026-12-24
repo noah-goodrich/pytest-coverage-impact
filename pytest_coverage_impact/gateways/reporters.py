@@ -144,7 +144,7 @@ class TerminalReporter:
         table.add_column("Score", justify="right", style="#F9A602")
         table.add_column("Impact", justify="right", style="#C41E3A")
         table.add_column("Complexity", justify="right", style="#F9A602")
-        table.add_column("Coverage %", justify="right", style="#00EEFF")
+        table.add_column("File Cov %", justify="right", style="#00EEFF")
         table.add_column("File", style="#007BFF")
         table.add_column("Function", style="#F9A602")
 
@@ -160,7 +160,8 @@ class TerminalReporter:
             else:
                 complexity_str = f"{complexity:.2f}"
 
-            coverage_pct = f"{item['coverage_percentage'] * 100:.1f}%" if item.get("coverage_percentage") else "N/A"
+            raw_pct = item.get("coverage_percentage")
+            coverage_pct = f"{raw_pct * 100:.1f}%" if raw_pct is not None else "N/A"
 
             # Truncate file path
             file_path = item["file"]
