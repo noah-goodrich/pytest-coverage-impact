@@ -19,10 +19,11 @@ from pytest_coverage_impact.core.prioritizer import Prioritizer
 from pytest_coverage_impact.gateways.call_graph import build_call_graph
 from pytest_coverage_impact.gateways.progress import ProgressMonitor
 from pytest_coverage_impact.gateways.utils import (
+    find_function_node_in_tree,
     parse_ast_tree,
     resolve_model_path_with_auto_detect,
 )
-from pytest_coverage_impact.ml.complexity_estimator import ComplexityEstimator
+from pytest_coverage_impact.ml.complexity_estimator import ComplexityEstimator, ModelPredictionError
 
 
 class CoverageImpactAnalyzer:
@@ -310,17 +311,17 @@ class CoverageImpactAnalyzer:
             return None, None, None
 
         # Find function node in cached tree
-        func_node = None
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                if node.lineno == line_num:
-                    func_node = node
-                    break
-
+        func_node = find_function_node_in_tree(tree, line_num)
         if not func_node:
             return None, None, None
 
-        score, lower, upper = estimator.estimate_complexity(func_node, tree, str(func_file))
+        try:
+            score, lower, upper = estimator.estimate_complexity(func_node, tree, str(func_file))
+        except ModelPredictionError as e:
+            # typically a scikit-learn version mismatch: every prediction would fail the same way
+            self.telemetry.warning(f"Model prediction failed ({e}); using heuristic complexity")
+            estimator.model = None
+            score, lower, upper = estimator.estimate_complexity(func_node, tree, str(func_file))
         return score, lower, upper
 
     def get_model_path(self, cli_model_path: str | None = None) -> Path | None:

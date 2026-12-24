@@ -5,6 +5,7 @@ import json
 import pytest
 
 from pytest_coverage_impact.logic.analyzer import CoverageImpactAnalyzer
+from pytest_coverage_impact.ml.complexity_model import ComplexityModel
 
 SOURCE = """\
 def helper(x):
@@ -190,6 +191,25 @@ def test_unusable_model_falls_back_to_the_heuristic(project, model):
     assert {n.split("::")[-1] for n in results["complexity_scores"]} == {"helper", "user", "fetch", "Box.size"}
     assert results["confidence_scores"] == {}
     assert results["prioritized"]
+
+
+def test_model_that_loads_but_cannot_predict_falls_back_with_one_warning(project, monkeypatch):
+    """A version-mismatched pickle loads fine and then fails on predict; that must not empty the scores."""
+    root, coverage = project
+    path = root / "model.pkl"
+    path.write_bytes(b"placeholder")
+
+    class BrokenModel:
+        def predict_with_confidence(self, features, confidence_level):
+            raise ValueError("incompatible scikit-learn version")
+
+    monkeypatch.setattr(ComplexityModel, "load", classmethod(lambda cls, model_path: BrokenModel()))
+    telemetry = RecordingTelemetry()
+    results = CoverageImpactAnalyzer(root, telemetry).analyze(coverage, model_path=path)
+    assert len(telemetry.warnings) == 1
+    assert "heuristic" in telemetry.warnings[0]
+    assert "incompatible scikit-learn version" in telemetry.warnings[0]
+    assert {n.split("::")[-1] for n in results["complexity_scores"]} == {"helper", "user", "fetch", "Box.size"}
 
 
 def test_progress_monitor_receives_updates(project):
