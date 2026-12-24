@@ -134,6 +134,14 @@ def test_a_bare_json_report_is_pinned_to_rootdir_and_remembered():
     assert stash[plugin._JSON_REPORT_PATH] == Path("/root/coverage.json")
 
 
+def test_the_two_token_bare_json_form_is_pinned_too():
+    namespace = SimpleNamespace(cov_report={"json": None})
+    early = SimpleNamespace(known_args_namespace=namespace, rootpath=Path("/root"), stash={})
+    args = ["--coverage-impact", "--cov-report", "json"]
+    _ensure_json_cov_report(args, early)
+    assert args == ["--coverage-impact", "--cov-report", "json:/root/coverage.json"]
+
+
 def test_a_user_supplied_json_path_is_kept_and_remembered():
     namespace = SimpleNamespace(cov_report={"json": "build/cov.json"})
     stash = {}

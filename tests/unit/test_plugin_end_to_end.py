@@ -195,8 +195,8 @@ def test_collect_training_data_failure_exits_one_not_internal_error(project):
 
 
 @pytest.mark.parametrize("mode", ["collect", "train"])
-def test_successful_utility_runs_end_without_an_interruption_banner(project, mode):
-    """A clean collect or train exits 0 without the 'Exit: ...' banner on stderr."""
+def test_utility_runs_end_without_an_interruption_banner(project, mode):
+    """Collect exits 0 and a train that fails on this tiny project exits 1; neither prints 'Exit: ...'."""
     if mode == "collect":
         out = project.mkdir("datasets")
         result = project.runpytest_subprocess("-p", "no:cacheprovider", f"--coverage-impact-collect-training-data={out}")
@@ -205,5 +205,4 @@ def test_successful_utility_runs_end_without_an_interruption_banner(project, mod
     combined = result.stdout.str() + result.stderr.str()
     assert "Exit:" not in combined
     assert "!!!!" not in combined
-    if mode == "collect":
-        assert result.ret == 0
+    assert result.ret == (0 if mode == "collect" else 1)

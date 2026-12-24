@@ -39,6 +39,8 @@ class CallGraph:
         # file -> [(module, relative level)] for ``from m import *``
         self.star_imports: dict[str, list[tuple[str, int]]] = {}
         self.project_files: set[str] = set()
+        # name of the analysed directory; ``from <name>.mod import f`` is relative to it
+        self.root_name = ""
         self._module_file_cache: dict[tuple[str, int, str], list[str]] = {}
 
     def add_imports(self, file_path: str, tree: ast.AST) -> None:
@@ -109,18 +111,36 @@ class CallGraph:
 
     def _find_module_files(self, module: str, level: int, importing_dir: str) -> list[str]:
         """Match a dotted module path against the files of the graph"""
-        relative = module.replace(".", "/")
+        parts = [part for part in module.split(".") if part]
         if level:
             base = importing_dir.split("/") if importing_dir else []
-            base = base[: max(len(base) - (level - 1), 0)]
-            wanted = ["/".join(part for part in (*base, relative) if part)]
+            wanted = [[*base[: max(len(base) - (level - 1), 0)], *parts]]
         else:
-            wanted = [relative]
-        suffixes = [f"{path}.py" if path else "__init__.py" for path in wanted]
-        suffixes += [f"{path}/__init__.py" if path else "__init__.py" for path in wanted]
+            wanted = [parts]
+            if parts and parts[0] == self.root_name:
+                # the analysed directory is the package itself, so its name is not in the file paths
+                wanted.append(parts[1:])
+
         files = self.project_files | {data["file"] for data in self.graph.values() if data.get("file")}
-        # absolute imports may sit below a source root such as ``src/``
-        return sorted(f for f in files if any(f == s or (not level and f.endswith(f"/{s}")) for s in suffixes))
+        paths = []
+        for path in wanted:
+            joined = "/".join(path)
+            paths += [f"{joined}.py", f"{joined}/__init__.py"] if joined else ["__init__.py"]
+        return sorted(f for f in files if any(self._file_matches(f, path, files, bool(level)) for path in paths))
+
+    @staticmethod
+    def _file_matches(file_path: str, path: str, files: set[str], exact_only: bool) -> bool:
+        """True when ``file_path`` is ``path``, or sits below a source root such as ``src/``
+
+        A directory that is a package is not a source root: ``from logging import x`` must not
+        match ``pkg/logging.py``.
+        """
+        if file_path == path:
+            return True
+        if exact_only or not file_path.endswith(f"/{path}"):
+            return False
+        prefix = file_path[: -len(path) - 1]
+        return f"{prefix}/__init__.py" not in files
 
     def _resolve_name_in_file(
         self, file_path: str, name: str, module_functions: dict[str, list[str]], seen: set[tuple[str, str]]
@@ -597,6 +617,7 @@ def build_call_graph(
     call_graph = CallGraph()
     files = find_python_files(root, exclude_patterns=exclude_patterns)
     root_path = Path(root).resolve()
+    call_graph.root_name = root_path.name
 
     # Create progress task for file parsing
     file_task_id = None

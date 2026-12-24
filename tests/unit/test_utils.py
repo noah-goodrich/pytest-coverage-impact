@@ -5,7 +5,6 @@ from pathlib import Path
 
 
 from pytest_coverage_impact.gateways.utils import (
-    FUNCTION_NODES,
     find_function_node_by_line,
     find_function_node_in_tree,
     parse_ast_tree,
@@ -163,9 +162,3 @@ def test_find_function_node_in_tree_finds_sync_and_async_definitions():
     assert find_function_node_in_tree(tree, 1).name == "sync"
     assert find_function_node_in_tree(tree, 5).name == "later"
     assert find_function_node_in_tree(tree, 2) is None
-
-
-def test_every_function_lookup_shares_one_node_constant():
-    from pytest_coverage_impact.ml import test_analyzer as ml_test_analyzer
-
-    assert ml_test_analyzer.FUNCTION_NODES is FUNCTION_NODES

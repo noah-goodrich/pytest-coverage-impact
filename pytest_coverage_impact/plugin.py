@@ -56,12 +56,21 @@ def _ensure_json_cov_report(args, early_config=None):
     elif "json" in cov_report and cov_report["json"] is None:
         # a bare json report would land in the current directory (or the .coveragerc path)
         cov_report["json"] = default_path
-        args[:] = [f"--cov-report=json:{default_path}" if a == "--cov-report=json" else a for a in args]
+        _pin_bare_json_args(args, default_path)
 
     if "json" in cov_report:
         stash = getattr(early_config, "stash", None)
         if stash is not None:
             stash[_JSON_REPORT_PATH] = invocation_dir / cov_report["json"]
+
+
+def _pin_bare_json_args(args: list[str], path: str) -> None:
+    """Give a bare ``--cov-report=json`` (or ``--cov-report json``) argument an explicit path"""
+    for i, arg in enumerate(args):
+        if arg == "--cov-report=json":
+            args[i] = f"--cov-report=json:{path}"
+        elif arg == "--cov-report" and args[i + 1 : i + 2] == ["json"]:
+            args[i + 1] = f"json:{path}"
 
 
 def _coverage_json_path(config) -> Path:

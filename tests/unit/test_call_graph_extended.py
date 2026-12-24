@@ -12,21 +12,8 @@ def test_call_graph_cycle_detection():
     cg.graph["B"]["called_by"].add("A")
 
     impacts = cg.calculate_all_impacts()
-    # In a simple A <-> B cycle, impact calculation should not infinite loop
-    # Impact(A) = 1 (direct B) + compute_impact(B)
-    # compute_impact(B) = 1 (direct A) + compute_impact(A) -> cycle -> 0
-    # So Impact(A) = 1 + 1 = 2? Wait, the implementation returns 0 on cycle visit.
-    # Current implementation:
-    # compute_impact(A):
-    #   visited={A}
-    #   direct=1 (B)
-    #   indirect = compute_impact(B)
-    #     visited={A, B}
-    #     direct=1 (A)
-    #     indirect = compute_impact(A) -> cycle -> 0
-    #     total(B) = 1 + 0 = 1
-    #   total(A) = 1 + 1 = 2
-    assert impacts["A"] >= 1
+    # A and B form one cycle, so they share a single impact: two direct caller edges
+    assert impacts["A"] == impacts["B"] == 2
 
 
 def test_function_visitor_empty_functions():

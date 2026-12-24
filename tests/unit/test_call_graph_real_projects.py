@@ -339,3 +339,28 @@ def test_a_source_layout_prefix_does_not_break_import_resolution(tmp_path):
     )
     graph = build_call_graph(tmp_path)
     assert graph.graph["src/app/user.py::go"]["calls"] == {"src/app/core.py::work"}
+
+
+def test_imports_that_name_the_analysed_package_itself_resolve(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "proj/core.py": "def work():\n    return 1\n",
+            "proj/user.py": "from proj.core import work\n\n\ndef go():\n    return work()\n",
+        },
+    )
+    graph = build_call_graph(tmp_path / "proj")
+    assert graph.graph["user.py::go"]["calls"] == {"core.py::work"}
+
+
+def test_a_library_import_does_not_link_to_a_same_named_module_inside_a_package(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/logging.py": "def getLogger():\n    return 1\n",
+            "user.py": "from logging import getLogger\n\n\ndef go():\n    return getLogger()\n",
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    assert graph.graph["pkg/logging.py::getLogger"]["called_by"] == set()
