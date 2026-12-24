@@ -17,26 +17,26 @@ from pytest_coverage_impact.plugin import (
 
 def test_pytest_load_initial_conftests_no_impact():
     args = ["--other"]
-    next(pytest_load_initial_conftests(args))
+    next(pytest_load_initial_conftests(args, None))
     assert "--cov-report=json" not in args
 
 
 def test_pytest_load_initial_conftests_with_impact():
     args = ["--coverage-impact"]
-    next(pytest_load_initial_conftests(args))
+    next(pytest_load_initial_conftests(args, None))
     assert "--cov-report=json" in args
 
 
 def test_pytest_load_initial_conftests_no_coverage_impact():
     """--no-coverage-impact disables the plugin; do not add --cov-report=json."""
     args = ["--coverage-impact", "--no-coverage-impact"]
-    next(pytest_load_initial_conftests(args))
+    next(pytest_load_initial_conftests(args, None))
     assert "--cov-report=json" not in args
 
 
 def test_pytest_load_initial_conftests_already_has_json():
     args = ["--coverage-impact", "--cov-report=json"]
-    next(pytest_load_initial_conftests(args))
+    next(pytest_load_initial_conftests(args, None))
     assert args.count("--cov-report=json") == 1
 
 

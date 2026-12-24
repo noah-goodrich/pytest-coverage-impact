@@ -83,10 +83,10 @@ class CallGraph:
         Definitions in the caller's own file win; otherwise every definition with that
         name is linked (the call may come through an import). Recursion is not linked.
         """
-        matches = [name for name in module_functions.get(call, []) if name != caller_name]
-        same_file = [name for name in matches if name.split("::", 1)[0] == caller_data["file"]]
-        resolved = same_file or matches
-        return (resolved, [call]) if resolved else ([], [])
+        candidates = module_functions.get(call, [])
+        same_file = [name for name in candidates if name.split("::", 1)[0] == caller_data["file"]]
+        resolved = [name for name in same_file or candidates if name != caller_name]
+        return (resolved, [call]) if candidates else ([], [])
 
     def _resolve_method_call(self, call: str, class_methods: dict[str, list[str]]) -> tuple[list[str], list[str]]:
         """Resolve a single method call to actual method definitions

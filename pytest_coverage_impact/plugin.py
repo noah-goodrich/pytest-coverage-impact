@@ -13,7 +13,7 @@ from pytest_coverage_impact.di.container import SensoriaContainer
 
 
 @pytest.hookimpl(hookwrapper=True)
-def pytest_load_initial_conftests(args, early_config=None):
+def pytest_load_initial_conftests(args, early_config):
     """Make sure pytest-cov writes coverage.json when --coverage-impact is used.
 
     This is a wrapper so it runs before pytest-cov's own (tryfirst) hook, which reads

@@ -39,12 +39,16 @@ class RecordingTelemetry:
     def __init__(self):
         self.steps = []
         self.errors = []
+        self.warnings = []
 
     def step(self, msg):
         self.steps.append(msg)
 
     def error(self, msg):
         self.errors.append(msg)
+
+    def warning(self, msg):
+        self.warnings.append(msg)
 
 
 class RecordingProgress:
@@ -180,7 +184,9 @@ def test_unusable_model_falls_back_to_the_heuristic(project, model):
     path = root / "model.pkl"
     if model == "corrupt":
         path.write_bytes(b"definitely not a pickle")
-    results = CoverageImpactAnalyzer(root, RecordingTelemetry()).analyze(coverage, model_path=path)
+    telemetry = RecordingTelemetry()
+    results = CoverageImpactAnalyzer(root, telemetry).analyze(coverage, model_path=path)
+    assert bool(telemetry.warnings) == (model == "corrupt")
     assert {n.split("::")[-1] for n in results["complexity_scores"]} == {"helper", "user", "fetch", "Box.size"}
     assert results["confidence_scores"] == {}
     assert results["prioritized"]
@@ -200,7 +206,7 @@ def test_complexity_limit_caps_the_number_of_estimates(project):
     analyzer = CoverageImpactAnalyzer(root, RecordingTelemetry())
     scores = analyzer.analyze(coverage)["impact_scores"]
     complexity, _ = analyzer._estimate_complexities(scores, limit=1)
-    assert len(complexity) <= 1
+    assert len(complexity) == 1
 
 
 def test_functions_whose_file_vanished_are_skipped(project):

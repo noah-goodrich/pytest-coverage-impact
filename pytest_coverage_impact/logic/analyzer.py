@@ -189,13 +189,13 @@ class CoverageImpactAnalyzer:
 
         return complexity_scores, confidence_scores
 
-    @staticmethod
-    def _load_estimator(model_path: Path | None) -> ComplexityEstimator:
+    def _load_estimator(self, model_path: Path | None) -> ComplexityEstimator:
         """Load the ML estimator, falling back to the heuristic when the model is unusable."""
         try:
             return ComplexityEstimator(model_path)
         # JUSTIFICATION: A corrupt or version-incompatible pickle can raise almost anything
-        except Exception:  # pylint: disable=broad-exception-caught
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            self.telemetry.warning(f"Could not load model {model_path} ({e}); using heuristic complexity")
             return ComplexityEstimator(None)
 
     def _create_progress_task(self, progress_monitor, limit, impact_scores):

@@ -31,6 +31,9 @@ class RecordingTelemetry:
     def error(self, msg):
         self.errors.append(msg)
 
+    def warning(self, msg):
+        self.steps.append(msg)
+
     def handshake(self):
         self.shaken = True
 

@@ -68,6 +68,19 @@ def test_recursion_is_not_counted_as_an_outside_caller(tmp_path):
     assert graph.calculate_all_impacts()["m.py::fact"] == 0
 
 
+def test_recursion_does_not_link_to_a_same_named_function_elsewhere(tmp_path):
+    write_tree(
+        tmp_path,
+        {
+            "a.py": "def walk(n):\n    return walk(n - 1) if n else 0\n",
+            "b.py": "def walk(n):\n    return n\n",
+        },
+    )
+    graph = build_call_graph(tmp_path)
+    assert graph.graph["a.py::walk"]["calls"] == set()
+    assert graph.graph["b.py::walk"]["called_by"] == set()
+
+
 def test_mutual_recursion_terminates(tmp_path):
     write_tree(
         tmp_path,

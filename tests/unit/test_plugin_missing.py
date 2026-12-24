@@ -120,16 +120,16 @@ def test_pytest_sessionfinish_run_analysis_exception(tmp_path):
 
 def test_pytest_load_initial_conftests():
     args = ["--coverage-impact"]
-    next(plugin.pytest_load_initial_conftests(args))
+    next(plugin.pytest_load_initial_conftests(args, None))
     assert "--cov-report=json" in args
 
     args2 = ["--coverage-impact", "--cov-report=json"]
-    next(plugin.pytest_load_initial_conftests(args2))
+    next(plugin.pytest_load_initial_conftests(args2, None))
     assert args2.count("--cov-report=json") == 1
 
 
 def test_pytest_load_initial_conftests_no_coverage_impact_disables():
     """When --no-coverage-impact is passed, do not add --cov-report=json even if --coverage-impact is in addopts."""
     args = ["--coverage-impact", "--no-coverage-impact"]
-    next(plugin.pytest_load_initial_conftests(args))
+    next(plugin.pytest_load_initial_conftests(args, None))
     assert "--cov-report=json" not in args
