@@ -167,7 +167,7 @@ class CallGraph:
             self.graph[call_to_add]["called_by"].add(caller_name)
 
     def resolve_method_calls(self, progress_monitor=None) -> None:
-        """Resolve method calls like logger.error() to actual method definitions
+        """Resolve method calls like logger.error() and bare calls like helper() to definitions
 
         This matches calls like:
         - logger.error() → SnowfortLogger.error()

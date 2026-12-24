@@ -39,6 +39,9 @@ def _ensure_json_cov_report(args, early_config=None):
             # pytest-cov reads the parsed namespace, not args, so update that too
             cov_report = getattr(getattr(early_config, "known_args_namespace", None), "cov_report", None)
             if isinstance(cov_report, dict):
+                if not cov_report:
+                    # an empty dict would suppress pytest-cov default terminal report
+                    cov_report["term"] = None
                 cov_report.setdefault("json", None)
 
 
