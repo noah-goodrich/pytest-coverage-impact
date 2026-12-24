@@ -192,25 +192,23 @@ class TestAnalyzer:
         return float(count)
 
     @staticmethod
+    def _is_fixture_decorator(decorator: ast.expr) -> bool:
+        """Check for @fixture, @pytest.fixture and their called forms"""
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if isinstance(target, ast.Attribute):
+            return target.attr == "fixture"
+        return isinstance(target, ast.Name) and target.id == "fixture"
+
+    @staticmethod
     def _count_fixture_decorators(tree: ast.AST) -> float:
         """Count @pytest.fixture decorators"""
-        # JUSTIFICATION: Nested loops required for AST traversal
-        # pylint: disable=too-many-nested-blocks
         count = 0
         for node in ast.walk(tree):
             if isinstance(node, _FUNCTION_NODES):
-                for decorator in node.decorator_list:
-                    if isinstance(decorator, ast.Call):
-                        if isinstance(decorator.func, ast.Attribute):
-                            if decorator.func.attr == "fixture":
-                                count += 1
-                    elif isinstance(decorator, ast.Attribute):
-                        # Bare @pytest.fixture
-                        if decorator.attr == "fixture":
-                            count += 1
-                    elif isinstance(decorator, ast.Name):
-                        if decorator.id == "fixture":
-                            count += 1
+                # JUSTIFICATION: Internal static method calls
+                # pylint: disable=clean-arch-visibility
+                count += sum(TestAnalyzer._is_fixture_decorator(d) for d in node.decorator_list)
+                # pylint: enable=clean-arch-visibility
         return float(count)
 
     @staticmethod

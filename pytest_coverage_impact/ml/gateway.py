@@ -143,7 +143,8 @@ class MLGateway:
         # JUSTIFICATION: Gateway must catch all exceptions to prevent crash
         except Exception as e:  # pylint: disable=broad-exception-caught
             self.console.print(f"[red]✗ Error loading training data: {e}[/red]")
-            pytest.exit("coverage-impact: training failed", returncode=1)
+            # raise (not pytest.exit) so the function visibly never falls through
+            raise pytest.exit.Exception("coverage-impact: training failed", returncode=1) from e
 
     @staticmethod
     def _train_instance(model, examples):
