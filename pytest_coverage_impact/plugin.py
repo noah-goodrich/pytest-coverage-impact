@@ -46,7 +46,8 @@ def _ensure_json_cov_report(args, early_config=None):
 
     if "json" not in cov_report:
         # pytest-cov reads the namespace now and again re-parses args later; both must agree
-        args.append(f"--cov-report=json:{default_path}")
+        # options after a bare ``--`` would be read as paths
+        args.insert(args.index("--") if "--" in args else len(args), f"--cov-report=json:{default_path}")
         if not cov_report:
             # an empty dict would suppress pytest-cov default terminal report
             cov_report["term"] = None

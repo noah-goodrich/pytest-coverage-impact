@@ -133,6 +133,14 @@ def test_a_bare_json_report_is_pinned_to_rootdir_and_remembered():
     assert stash[plugin._JSON_REPORT_PATH] == Path("/root/coverage.json")
 
 
+def test_the_json_report_option_goes_before_a_double_dash():
+    namespace = SimpleNamespace(cov_report={})
+    early = SimpleNamespace(known_args_namespace=namespace, rootpath=Path("/root"), stash={})
+    args = ["--coverage-impact", "--", "tests"]
+    _ensure_json_cov_report(args, early)
+    assert args == ["--coverage-impact", "--cov-report=json:/root/coverage.json", "--", "tests"]
+
+
 def test_an_html_report_path_containing_json_does_not_count_as_a_json_report():
     namespace = SimpleNamespace(cov_report={"html": "json_html"})
     args = ["--coverage-impact", "--cov-report=html:json_html"]
